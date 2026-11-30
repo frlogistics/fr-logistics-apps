@@ -26,6 +26,29 @@
 //   the table was created, so a re-run of the same period re-billed them.
 // - Returns services_marked count for verification.
 //
+// NEW (Labels-only mid-month invoices, 2026-11-30):
+// - Accepts invoice_scope: 'full' (default) | 'labels'.
+//   'labels' = day-15 run that charges ONLY shipping labels + return labels/pickups.
+//   On a 'labels' invoice:
+//     · shipments_general is NOT touched (inbound / RMA / drop-ship stay unbilled
+//       and are charged at month-end — before this they were stamped as billed
+//       on the 15th without ever being charged: 12 RMAs + 1 inbound of MXS, Nov-2026)
+//     · fr_services_log is NOT closed (service_log_ids are ignored)
+//     · billed_orders rows are inserted with billing_scope = 'labels' (Pick & Pack
+//       still pending → billing-shipstation counts them again for P&P at month-end)
+//     · return_labels ARE stamped (their label + pickup is charged on the 15th)
+//   On a 'full' invoice:
+//     · orders never billed → INSERT billing_scope 'full'
+//     · orders whose label was billed mid-month (needs_label=false, needs_pp=true)
+//       → PATCH billing_scope 'labels' → 'full' + pp_billing_id = this run
+// - shipstation_orders entries may carry needs_label / needs_pp (from
+//   billing-shipstation). Missing flags = old caller → treated as both true.
+// - billing_runs.invoice_scope is stored. If the migration
+//   20261130_billing_scope_labels_only_midmonth.sql is not applied yet, the
+//   function refuses a 'labels' invoice (400) instead of silently losing the scope.
+// - shipments_general date window now uses Miami time (same as billing-inbound.js),
+//   so a row created late on the last day is marked in the same invoice that counted it.
+//
 // POST body:
 // {
 //   client:           "LN Store, LLC",
@@ -43,7 +66,8 @@
 //     ...
 //   ],
 //   return_ids:       ["uuid1","uuid2", ...],                    // NEW (returns)
-//   service_log_ids:  [14, 15, 16]                               // NEW (services log)
+//   service_log_ids:  [14, 15, 16],                              // NEW (services log)
+//   invoice_scope:    "full" | "labels"                          // NEW (mid-month labels-only)
 // }
 //
 // Behavior:
@@ -95,6 +119,23 @@ async function sbPatch(table, filter, data) {
   });
   if (!r.ok) throw new Error(`sbPatch ${table}: ${await r.text()}`);
   return r.json();
+}
+
+// Miami (America/New_York) UTC offset for a YYYY-MM-DD date — same helper as
+// billing-inbound.js, so the rows marked here are exactly the rows it counted.
+function miamiOffset(dateStr) {
+  try {
+    const [y, m, d] = dateStr.split('-').map(Number);
+    const sentinel = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
+    const fmt = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', timeZoneName: 'longOffset' });
+    return fmt.formatToParts(sentinel).find(p => p.type === 'timeZoneName').value.replace('GMT', '');
+  } catch { return ''; }
+}
+
+// Does billed_orders already have the billing_scope column (migration applied)?
+async function hasScopeColumns() {
+  const r = await fetch(`${SUPABASE_URL}/rest/v1/billed_orders?select=billing_scope&limit=1`, { headers: sbHeaders() });
+  return r.ok;
 }
 
 function autoInvoiceNumber(cadence, periodEnd, clientCode) {
@@ -152,6 +193,9 @@ exports.handler = async (event) => {
       )]
     : [];
 
+  const invoiceScope = String(body.invoice_scope || 'full').trim().toLowerCase() === 'labels' ? 'labels' : 'full';
+  const isLabelsOnly = invoiceScope === 'labels';
+
   // ── Validate ────────────────────────────────────────────────────────────
   if (!client) return { statusCode: 400, headers: cors, body: JSON.stringify({ error: 'client required' }) };
   if (!/^\d{4}-\d{2}-\d{2}$/.test(periodStart)) {
@@ -162,6 +206,16 @@ exports.handler = async (event) => {
   }
   if (!Number.isFinite(totalUsd) || totalUsd < 0) {
     return { statusCode: 400, headers: cors, body: JSON.stringify({ error: 'total_usd must be a non-negative number' }) };
+  }
+
+  // Scope columns present? A 'labels' invoice without them would be recorded as
+  // 'full' and its orders would never get Pick & Pack — refuse instead.
+  const scopeReady = await hasScopeColumns().catch(() => false);
+  if (isLabelsOnly && !scopeReady) {
+    return {
+      statusCode: 400, headers: cors,
+      body: JSON.stringify({ error: 'Labels-only invoice needs migration 20261130_billing_scope_labels_only_midmonth.sql (billed_orders.billing_scope). Run it in Supabase first.' })
+    };
   }
 
   // Auto-generate invoice_number if not provided (cadence-aware)
@@ -201,7 +255,10 @@ exports.handler = async (event) => {
       package_count:   packageCount,
       line_items_json: lineItems,
       generated_by:    operator,
-      notes
+      notes:           isLabelsOnly
+                         ? [`LABELS-ONLY (mid-month): shipping labels + return labels/pickups. Inbound, RMA, P&P and Services Log deferred to month-end.`, notes].filter(Boolean).join(' | ')
+                         : notes,
+      ...(scopeReady ? { invoice_scope: invoiceScope } : {})
     });
 
     if (!run?.id) {
@@ -209,40 +266,57 @@ exports.handler = async (event) => {
     }
 
     // ── Step 2: Mark unbilled shipments_general rows ──────────────────────
+    // SKIPPED on a labels-only (mid-month) invoice: inbound / RMA / drop-ship are
+    // not charged on the 15th, so they must stay unbilled for the month-end run.
     // PREFERRED: client_id=eq.UUID (consistent with fr_clients FK).
     // FALLBACK:  client=ilike.*name*  (when older callers don't pass client_id).
-    const filter = clientId
-      ? [
-          `client_id=eq.${clientId}`,
-          `created_at=gte.${periodStart}T00:00:00`,
-          `created_at=lte.${periodEnd}T23:59:59`,
-          `billed_at=is.null`
-        ].join('&')
-      : [
-          `client=ilike.*${encodeURIComponent(client)}*`,
-          `created_at=gte.${periodStart}T00:00:00`,
-          `created_at=lte.${periodEnd}T23:59:59`,
-          `billed_at=is.null`
-        ].join('&');
-
-    const marked = await sbPatch('shipments_general', filter, {
-      billed_at:  new Date().toISOString(),
-      billing_id: run.id
-    });
+    // Dates anchored in Miami time, same window billing-inbound.js counted.
+    let marked = [];
+    if (!isLabelsOnly) {
+      const gte = encodeURIComponent(`${periodStart}T00:00:00${miamiOffset(periodStart)}`);
+      const lte = encodeURIComponent(`${periodEnd}T23:59:59${miamiOffset(periodEnd)}`);
+      const filter = [
+        clientId ? `client_id=eq.${clientId}` : `client=ilike.*${encodeURIComponent(client)}*`,
+        `created_at=gte.${gte}`,
+        `created_at=lte.${lte}`,
+        `billed_at=is.null`
+      ].join('&');
+      marked = await sbPatch('shipments_general', filter, {
+        billed_at:  new Date().toISOString(),
+        billing_id: run.id
+      });
+    }
 
     // ── Step 3: Track ShipStation orders in billed_orders ─────────────────
     // Non-fatal: if this fails, the invoice is still valid. We log for visibility.
+    //   labels invoice → INSERT new orders with billing_scope 'labels'
+    //   full invoice   → INSERT new orders with billing_scope 'full'
+    //                    PATCH  'labels' rows → 'full' (+ pp_billing_id) for the
+    //                    orders whose P&P is being charged now
     let shipstationMarked = 0;
+    let ppPromoted        = 0;
     if (shipstationOrders.length > 0 && clientId) {
+      const norm = shipstationOrders
+        .filter(o => o && o.order_id)
+        .map(o => ({
+          order_id:     String(o.order_id),
+          source:       o.source || 'shipstation_pp',
+          carrier_cost: Number(o.carrier_cost) || 0,
+          needs_label:  o.needs_label === undefined ? true : !!o.needs_label,
+          needs_pp:     o.needs_pp    === undefined ? true : !!o.needs_pp,
+        }));
+
+      // 3a — new orders (label being charged on this invoice)
       try {
-        const rows = shipstationOrders
-          .filter(o => o && o.order_id)
+        const rows = norm
+          .filter(o => o.needs_label)
           .map(o => ({
-            order_id:     String(o.order_id),
+            order_id:     o.order_id,
             client_id:    clientId,
             billing_id:   run.id,
-            source:       o.source || 'shipstation_pp',
-            carrier_cost: Number(o.carrier_cost) || 0
+            source:       o.source,
+            carrier_cost: o.carrier_cost,
+            ...(scopeReady ? { billing_scope: isLabelsOnly ? 'labels' : 'full' } : {})
           }));
         if (rows.length > 0) {
           const inserted = await sbInsert('billed_orders', rows);
@@ -250,6 +324,26 @@ exports.handler = async (event) => {
         }
       } catch (err) {
         console.warn(`billed_orders insert failed: ${err.message}`);
+      }
+
+      // 3b — label billed mid-month, Pick & Pack charged now → promote to 'full'
+      if (!isLabelsOnly && scopeReady) {
+        const promote = norm.filter(o => !o.needs_label && o.needs_pp)
+                            .map(o => o.order_id)
+                            .filter(id => /^[A-Za-z0-9_-]{1,40}$/.test(id));
+        for (let i = 0; i < promote.length; i += 200) {
+          const chunk = promote.slice(i, i + 200);
+          try {
+            const upd = await sbPatch(
+              'billed_orders',
+              `client_id=eq.${clientId}&billing_scope=eq.labels&order_id=in.(${chunk.join(',')})`,
+              { billing_scope: 'full', pp_billing_id: run.id }
+            );
+            ppPromoted += Array.isArray(upd) ? upd.length : 0;
+          } catch (err) {
+            console.warn(`billed_orders promote failed: ${err.message}`);
+          }
+        }
       }
     }
 
@@ -277,8 +371,9 @@ exports.handler = async (event) => {
     // ── Step 5: NEW — Close the Services Log entries billed on this invoice ─
     // Non-fatal, same contract as Steps 3–4. Only the explicit ids sent by the
     // billing UI are touched (see header for why this is not a date sweep).
+    // Never on a labels-only invoice: nothing from the log is charged on the 15th.
     let servicesMarked = 0;
-    if (serviceLogIds.length > 0) {
+    if (serviceLogIds.length > 0 && !isLabelsOnly) {
       try {
         const svcFilter = [
           `id=in.(${serviceLogIds.join(',')})`,
@@ -306,11 +401,13 @@ exports.handler = async (event) => {
         ok:                 true,
         invoice_number:     run.invoice_number,
         billing_id:         run.id,
+        invoice_scope:      invoiceScope,
         marked_count:       marked.length,
         shipstation_marked: shipstationMarked,   // NEW
+        pp_promoted:        ppPromoted,          // NEW (labels → full at month-end)
         returns_marked:     returnsMarked,        // NEW (returns)
         services_marked:    servicesMarked,       // NEW (services log)
-        services_sent:      serviceLogIds.length,
+        services_sent:      isLabelsOnly ? 0 : serviceLogIds.length,
         total_usd:          totalUsd,
         period:             { start: periodStart, end: periodEnd },
         client

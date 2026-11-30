@@ -148,12 +148,21 @@ button:active{transform:scale(.97)}
         </div>
         <div class="f">
           <label>Billing Period — End</label>
-          <input id="dateEnd" type="date" onchange="if(_client) recomputeInvoiceNumber()"/>
+          <input id="dateEnd" type="date" onchange="autoScopeFromDates(); if(_client) recomputeInvoiceNumber()"/>
         </div>
         <div class="f">
           <label>Invoice # <span id="invNumBadge" style="margin-left:6px"></span></label>
           <input id="invNum" placeholder="INV-2026-001"/>
         </div>
+      </div>
+      <!-- Invoice type (2026-11-30): day-15 run bills ONLY shipping labels -->
+      <div style="margin-top:10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+        <label for="invScope" style="font-size:10px;color:#475569;text-transform:uppercase;letter-spacing:.4px;font-weight:700">Invoice Type</label>
+        <select id="invScope" onchange="onScopeChange()" style="padding:6px 10px;border:1px solid #cbd5e1;border-radius:6px;font-size:13px;font-weight:600">
+          <option value="full">Full invoice — all services</option>
+          <option value="labels">Mid-month — shipping labels only</option>
+        </select>
+        <span id="invScopeHint" style="font-size:11px;color:var(--muted)"></span>
       </div>
       <!-- Shipping markup row -->
       <div id="shippingMarkupRow" style="display:none;margin-top:10px;padding:10px 14px;
@@ -462,6 +471,42 @@ function resetUI() {
   if (g('rateWarn')) { g('rateWarn').style.display = 'none'; g('rateWarn').innerHTML = ''; }
 }
 
+// ─── INVOICE SCOPE (2026-11-30) ───────────────────────────────────────────────
+// 'labels' = mid-month (day-15) invoice: ONLY the Shipping Label Fee and the
+// Returns (labels + pickups) line are charged — both are carrier costs FR
+// advances. Everything else (P&P, inbound, RMA processing, storage, Services
+// Log, B2B, custom) is deferred to the month-end 'full' invoice:
+//   · lines are zeroed here (Services Log entries are NOT closed)
+//   · billing-mark-invoiced does not stamp shipments_general
+//   · billed_orders rows go in as billing_scope 'labels', so the month-end run
+//     still counts those orders for Pick & Pack (no double label charge)
+// MMB never applies to a mid-month invoice.
+const LABELS_ONLY_KEEP = new Set(['shipping_label_fee', 'returns_combined']);
+function isLabelsOnly() { return (g('invScope')?.value || 'full') === 'labels'; }
+
+// Default the selector from the period: end date on the 15th → labels-only.
+function autoScopeFromDates() {
+  const end = g('dateEnd')?.value || '';
+  const sel = g('invScope');
+  if (!sel || !end) return;
+  sel.value = end.slice(8, 10) === '15' ? 'labels' : 'full';
+  updateScopeHint();
+}
+
+function updateScopeHint() {
+  const h = g('invScopeHint');
+  if (!h) return;
+  h.innerHTML = isLabelsOnly()
+    ? '&#127991;&#65039; Solo etiquetas de envío + returns (labels/pickups). Inbound, RMA, P&amp;P, storage y Services Log quedan para la factura de fin de mes.'
+    : 'Factura completa. Usa el período del día 1 al fin de mes: así incluye el P&amp;P de las órdenes cuya etiqueta se cobró el 15.';
+}
+
+function onScopeChange() {
+  updateScopeHint();
+  if (_client) recomputeInvoiceNumber();
+  if (_client && _lines.length) loadBilling();   // re-apply the scope to the loaded data
+}
+
 // ─── CLIENT SETUP ─────────────────────────────────────────────────────────────
 function normalizeClient(c) {
   const name             = c.name || '';
@@ -649,7 +694,11 @@ function recomputeInvoiceNumber() {
   const dateEnd = g('dateEnd').value;
 
   let invNum;
-  if (cadence === 'weekly' && dateEnd) {
+  if (isLabelsOnly() && dateEnd) {
+    const [yy, mm, dd] = dateEnd.split('-');
+    invNum = `INV-${yy}-${mm}-${dd}-${ini}`;
+    g('invNumBadge').innerHTML = '<span class="cad-weekly">&#127991;&#65039; Labels only</span>';
+  } else if (cadence === 'weekly' && dateEnd) {
     const [yy, mm, dd] = dateEnd.split('-');
     invNum = `INV-${yy}-${mm}-${dd}-${ini}`;
     g('invNumBadge').innerHTML = '<span class="cad-weekly">🔄 Weekly</span>';
@@ -849,6 +898,8 @@ async function loadBilling() {
   let dropCount     = 0;
   let carrierCost   = 0;
   let ssStatus      = '';
+  let ppPendingMid  = 0;      // orders whose label was billed on the 15th, P&P pending
+  let labelOnlyInfo = null;   // { count, carrierCost } of those orders
 
   // ── Step 1: ShipStation ───────────────────────────────────────────────────
   if (bsrc === 'portal') {
@@ -879,6 +930,8 @@ async function loadBilling() {
         ppOversized  = d.ppOversized || 0;
         carrierCost  = d.carrierCost || 0;
         _capturedSSOrders = (d.orderIds || []).map(o => ({...o, source: 'shipstation_pp'}));
+        ppPendingMid  = d.ppPendingFromMidMonth || 0;
+        labelOnlyInfo = d.labelOnlyBilled || null;
         const billedExtra = (d.billed && d.billed.count > 0)
           ? ` <span style="color:#92400e">· ${d.billed.count} ya facturado(s)</span>`
           : '';
@@ -907,8 +960,10 @@ async function loadBilling() {
       ppOversized = d.ppOversized || 0;
       carrierCost = d.carrierCost || 0;
       _capturedSSOrders = (d.orderIds || []).map(o => ({...o, source: 'shipstation_cf1'}));
+      ppPendingMid  = d.ppPendingFromMidMonth || 0;
+      labelOnlyInfo = d.labelOnlyBilled || null;
 
-      if (ordersCount > 0) {
+      if (ordersCount > 0 || ppPendingMid > 0) {
         const billedExtra = (d.billed && d.billed.count > 0)
           ? ` <span style="color:#92400e">· ${d.billed.count} ya facturado(s)</span>`
           : '';
@@ -1051,24 +1106,36 @@ async function loadBilling() {
   const b2bMatched   = [];
   const b2bUnmatched = [];
   {
+    // 2026-11-30: order numbers can contain spaces or odd characters
+    // ("Stacy USA ? Dealer-R") — whitespace tokens never matched them, and a "?"
+    // in our DB may be a different glyph in ShipStation. Both sides are now
+    // normalized to A-Z0-9 only, and the reference is tried whole, by segment
+    // (split on , ; | /) and by whitespace token.
+    const normNo = v => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
     const refs = (svcLogEntries['B2B_RETAIL'] && svcLogEntries['B2B_RETAIL'].refs) || [];
     const byNumber = {};
     _capturedSSOrders.forEach(o => {
-      const n = String(o.order_number || '').trim().toUpperCase();
+      const n = normNo(o.order_number);
       if (n) (byNumber[n] = byNumber[n] || []).push(o);
     });
     refs.forEach(ref => {
-      const tokens = String(ref).toUpperCase().split(/[\s,;|\/]+/).filter(Boolean);
+      const raw = String(ref);
+      const candidates = new Set([
+        normNo(raw),
+        ...raw.split(/[,;|\/]+/).map(normNo),
+        ...raw.split(/\s+/).map(normNo),
+      ].filter(Boolean));
       let hit = false;
-      tokens.forEach(t => {
+      candidates.forEach(t => {
         (byNumber[t] || []).forEach(o => {
           hit = true;
           if (o.b2b) return;                 // same order referenced twice → count once
           o.b2b = true;
+          b2bMatched.push(o.order_number);
+          if (o.needs_pp === false) return;  // its P&P was already settled — nothing to subtract
           if (o.pp_tier === 'oversized')     ppOversized = Math.max(0, ppOversized - 1);
           else if (o.pp_tier === 'standard') ppStandard  = Math.max(0, ppStandard  - 1);
           else                               ppSmall     = Math.max(0, ppSmall     - 1);
-          b2bMatched.push(o.order_number);
         });
       });
       if (!hit) b2bUnmatched.push(ref);
@@ -1141,12 +1208,20 @@ async function loadBilling() {
       // change the log qty REPLACED the ShipStation count and the operator had
       // to log month totals by hand (see MXS Overseas, Oct-2026).
       const isPP = l.id === 'pick_pack_sm' || l.id === 'pick_pack_st' || l.id === 'pick_pack_ov';
-      const ssQty = isPP ? (l.qty || 0) : 0;
-      l.qty  = isPP ? ssQty + e.qty : e.qty;
-      if (e.rate > 0 && !isPP) l.rate = e.rate;      // P&P keeps the client's tier rate
+      // 2026-11-30: the portal-counted lines are ADDITIVE too (same reason as
+      // P&P). Before, a single INB_CARTON / RET_PROC log entry REPLACED the
+      // portal count: MXS Nov-2026 billed 1 inbound carton instead of 17 and
+      // 12 returns instead of 38. These lines keep the client's rate.
+      const ADDITIVE = new Set(['pick_pack_sm', 'pick_pack_st', 'pick_pack_ov',
+                                'inbound_carton', 'return_proc', 'drop_shipment', 'ds_intake']);
+      const isAdd = ADDITIVE.has(l.id);
+      const baseQty = isAdd ? (l.qty || 0) : 0;
+      const baseSrc = isPP ? 'ShipStation' : 'Portal';
+      l.qty  = isAdd ? baseQty + e.qty : e.qty;
+      if (e.rate > 0 && !isAdd) l.rate = e.rate;     // additive lines keep the client's rate
       l.auto = true;
-      l.tip  = isPP
-        ? `ShipStation ${ssQty} + Services Log ${e.qty} (${e.count} ${e.count === 1 ? 'entry' : 'entries'})`
+      l.tip  = isAdd
+        ? `${baseSrc} ${baseQty} + Services Log ${e.qty} (${e.count} ${e.count === 1 ? 'entry' : 'entries'})`
         : `From Services Log: ${e.count} ${e.count === 1 ? 'entry' : 'entries'}`;
       l.fromServicesLog = true;
       l.svcLogCode = canonicalCode;        // 2026-09-21: which log code fed this line
@@ -1209,6 +1284,23 @@ async function loadBilling() {
     }
   }
 
+  // ── Labels-only (mid-month) scope (2026-11-30) ───────────────────────────
+  // Zero every line except the Shipping Label Fee and Returns (labels+pickups).
+  // Log-fed lines lose their svcLogIds so the entries stay 'logged' for the
+  // month-end invoice. P&P counts are kept in `deferred` only for the status line.
+  const deferred = [];
+  if (isLabelsOnly()) {
+    _lines.forEach(l => {
+      if (LABELS_ONLY_KEEP.has(l.id)) return;
+      if ((+l.qty || 0) > 0 && l.id !== 'wms') deferred.push(`${l.name} (${l.qty})`);
+      l.qty = 0;
+      l.svcLogIds = [];
+      if (l.qty === 0 && (l.auto || l.fromServicesLog)) l.tip = 'Deferred to month-end (labels-only invoice)';
+    });
+    // Only orders whose LABEL is charged now get tracked on this invoice.
+    _capturedSSOrders = _capturedSSOrders.filter(o => o.needs_label !== false);
+  }
+
   // ── Step 4: Show results ──────────────────────────────────────────────────
   const wmsLbl = (_client.wmsIntegration || _client.wms_integration) ? ` · WMS: <b>${fc(_rates.wms || 99.99)}</b>` : ' · WMS: N/A';
   const outLbl = outboundCount > 0 ? ` · Outbound: <b>${outboundCount}</b>` : '';
@@ -1251,7 +1343,18 @@ async function loadBilling() {
     svcWarn += `<br>\u26a0\ufe0f <b>Services Log sin l\u00ednea de factura:</b> ${_orphanCodes.join(', ')} — no se est\u00e1n cobrando. Usa Custom / Other Charges o av\u00edsame para mapear el c\u00f3digo.`;
   }
 
-  const fullStatus = `${ssStatus}<br>Inbound: <b>${inboundCount}</b> · RMA: <b>${rmaCount}</b> · Drop-Ship: <b>${dropCount}</b>${outLbl}${slLbl}${rtnLbl}${wmsLbl}${mixWarn}${svcWarn}`;
+  let scopeLbl = '';
+  if (isLabelsOnly()) {
+    scopeLbl = `<br>\ud83c\udff7\ufe0f <b>Mid-month — solo etiquetas.</b> ` +
+      (deferred.length
+        ? `Quedan para fin de mes: ${deferred.join(' · ')}.`
+        : 'No hay otros cargos pendientes en el período.');
+  } else if (ppPendingMid > 0) {
+    scopeLbl = `<br>\ud83d\udce6 <b>${ppPendingMid}</b> orden(es) con etiqueta cobrada el 15` +
+      (labelOnlyInfo ? ` (carrier ${fc(labelOnlyInfo.carrierCost)})` : '') +
+      ` — se cobra ahora solo su Pick &amp; Pack (incluido en los tiers).`;
+  }
+  const fullStatus = `${ssStatus}${scopeLbl}<br>Inbound: <b>${inboundCount}</b> · RMA: <b>${rmaCount}</b> · Drop-Ship: <b>${dropCount}</b>${outLbl}${slLbl}${rtnLbl}${wmsLbl}${mixWarn}${svcWarn}`;
   setStatus(fullStatus, ordersCount > 0 || inboundCount > 0 || rmaCount > 0 || dropCount > 0 || outboundCount > 0 || returnsData.labelCount > 0 ? 'ok' : 'warn');
 
   // Update Shipping Label Fee panel
@@ -1265,7 +1368,7 @@ async function loadBilling() {
   renderBillingTable();
   g('billingCard').style.display      = 'block';
   g('kpiSection').style.display       = 'grid';
-  g('kpiOrders').textContent          = ordersCount;
+  g('kpiOrders').textContent          = ordersCount;   // orders whose LABEL is billed on this invoice
   g('kpiCartons').textContent         = inboundCount || '—';
   g('billingPeriodLabel').textContent = `${_client.displayName} · ${fD(start)} – ${fD(end)}`;
   recalc();
@@ -1359,7 +1462,7 @@ function recalc() {
     if (el) el.textContent = tot > 0 ? fc(tot) : '—';
   });
 
-  const mmb  = _client?.mmb || 0;
+  const mmb  = isLabelsOnly() ? 0 : (_client?.mmb || 0);   // MMB only on the full (month-end) invoice
   const total = Math.max(sub, mmb);
 
   g('totSubtotal').textContent = fc(sub);
@@ -1744,16 +1847,21 @@ async function markAsInvoiced() {
     .filter(l => +l.qty > 0)
     .map(l => ({ id: l.id, name: l.name, qty: l.qty, rate: l.rate, total: l.qty * l.rate }));
 
-  const shipstationOrders = _capturedSSOrders.map(o => ({
-    order_id:     o.order_id,
-    source:       o.source || 'shipstation_pp',
-    carrier_cost: Number(o.carrier_cost) || 0
-  }));
+  const scope = isLabelsOnly() ? 'labels' : 'full';
+  const shipstationOrders = _capturedSSOrders
+    .filter(o => scope === 'full' || o.needs_label !== false)
+    .map(o => ({
+      order_id:     o.order_id,
+      source:       o.source || 'shipstation_pp',
+      carrier_cost: Number(o.carrier_cost) || 0,
+      needs_label:  o.needs_label !== false,
+      needs_pp:     scope === 'full' ? (o.needs_pp !== false) : false
+    }));
 
   // 2026-09-21: Services Log rows to close — only the ones behind a line that
   // is actually being billed (qty > 0). A from-log line zeroed out by hand is a
   // deferral: its entries stay 'logged' and come back in the next run.
-  const serviceLogIds = [...new Set(
+  const serviceLogIds = scope === 'labels' ? [] : [...new Set(
     _lines
       .filter(l => l.fromServicesLog && +l.qty > 0)
       .flatMap(l => l.svcLogIds || [])
@@ -1775,10 +1883,13 @@ async function markAsInvoiced() {
     `Client: ${_client.displayName}`,
     `Period: ${fD(start)} – ${fD(end)}`,
     `Invoice: ${invNum}`,
+    `Type: ${scope === 'labels' ? 'MID-MONTH — shipping labels only' : 'FULL invoice'}`,
     `Total: ${fc(total)}${ssOrdersLabel}${returnsLabel}${svcLogLabel}`,
     ``,
-    `This will create invoice ${invNum} and mark all unbilled packages`,
-    `in this period as invoiced. This action is NOT reversible from the UI.`
+    scope === 'labels'
+      ? `This will create invoice ${invNum} for shipping labels + returns only.\nInbound, RMA, Pick & Pack and Services Log stay open for the month-end invoice.`
+      : `This will create invoice ${invNum} and mark all unbilled packages\nin this period as invoiced.`,
+    `This action is NOT reversible from the UI.`
   ].join('\n');
 
   if (!confirm(confirmMsg)) return;
@@ -1802,7 +1913,8 @@ async function markAsInvoiced() {
         invoice_number:     invNum,
         shipstation_orders: shipstationOrders,
         return_ids:         _capturedReturnIds,
-        service_log_ids:    serviceLogIds
+        service_log_ids:    serviceLogIds,
+        invoice_scope:      scope
       })
     });
 
@@ -1826,7 +1938,9 @@ async function markAsInvoiced() {
       `✅ Invoiced successfully\n\n` +
       `Invoice: ${data.invoice_number}\n` +
       `Shipments invoiced (DB rows): ${data.marked_count}\n` +
+      `Type: ${data.invoice_scope === 'labels' ? 'Labels only (mid-month)' : 'Full'}\n` +
       `ShipStation orders tracked: ${data.shipstation_marked || 0}\n` +
+      (data.pp_promoted ? `Orders P&P settled (label billed on the 15th): ${data.pp_promoted}\n` : '') +
       `Return labels marked: ${data.returns_marked || 0}\n` +
       `Services Log entries closed: ${data.services_marked || 0}` +
         (serviceLogIds.length && (data.services_marked || 0) !== serviceLogIds.length
@@ -2021,6 +2135,7 @@ function resetAll() {
   const y = now.getFullYear(), m = now.getMonth();
   g('dateStart').value = new Date(y, m, 1).toISOString().slice(0, 10);
   g('dateEnd').value   = new Date(y, m+1, 0).toISOString().slice(0, 10);
+  autoScopeFromDates();
 })();
 </script>
 </body>

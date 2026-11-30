@@ -6,7 +6,7 @@
 //
 // billed_orders (Sprint 1):
 // When client_id is provided, queries billed_orders table and excludes order_ids
-// already invoiced. Also returns orderIds array so the frontend can pass them
+// already invoiced (see "Labels-only mid-month invoices" below for the scope split). Also returns orderIds array so the frontend can pass them
 // back to billing-mark-invoiced for tracking.
 //
 // Pick & Pack weight tiers (2026-06-17):
@@ -46,6 +46,22 @@
 // status — and therefore modifyDate — inside the period), sorted by ModifyDate
 // DESC, with the page cap raised to 20. The shipments query is unchanged.
 // A `cf1Window` block is added to the response for diagnostics.
+//
+// Labels-only mid-month invoices (2026-11-30):
+// billed_orders.billing_scope tells WHAT was invoiced for an order:
+//   'full'   → label + Pick & Pack (every legacy row; the default)
+//   'labels' → only the shipping label (day-15 run); Pick & Pack still pending
+// Each shipment of the period is now split in two independent flags:
+//   needs_label = order not in billed_orders at all
+//   needs_pp    = order not in billed_orders, OR its row is scope 'labels'
+// carrierCost / count only add needs_label orders (a label is never billed
+// twice); the P&P tiers count needs_pp orders, so the month-end run charges
+// Pick & Pack for the orders whose label went out on the 15th. orderIds now
+// carries every order with ANY pending charge, with both flags, so
+// billing-mark-invoiced can insert new rows or promote 'labels' → 'full'.
+// Response adds labelOnlyBilled {count} and ppPendingFromMidMonth.
+// If the billing_scope column does not exist yet, every row reads as 'full'
+// (identical to the previous behavior).
 //
 // WHY client-side filter on orders (not shipments):
 // - ShipStation /orders?customField1= API filter does NOT work
@@ -119,31 +135,58 @@ async function fetchAllPages(url, auth, maxPages = MAX_PAGES_SHIPMENTS) {
   return { items: out, pages, truncated: pages > maxPages };
 }
 
-// Fetch billed order_ids for a client from Supabase.
-// Returns Set<string> of order_ids already in billed_orders for this client.
-// Fails gracefully (returns empty Set) if Supabase unreachable — never blocks billing.
-async function getBilledOrderIds(clientId) {
-  if (!clientId || !SUPABASE_URL || !SUPABASE_KEY) return new Set();
+// Fetch billed orders for a client from Supabase.
+// Returns Map<order_id, scope> where scope is 'full' | 'labels'.
+// Falls back to selecting only order_id (all 'full') if billing_scope does not
+// exist yet, and to an empty Map if Supabase is unreachable — never blocks billing.
+async function getBilledOrders(clientId) {
+  const out = new Map();
+  if (!clientId || !SUPABASE_URL || !SUPABASE_KEY) return out;
+  const headers = { 'apikey': SUPABASE_KEY, 'Authorization': `Bearer ${SUPABASE_KEY}` };
+  const base = `${SUPABASE_URL}/rest/v1/billed_orders?client_id=eq.${clientId}`;
   try {
-    const r = await fetch(
-      `${SUPABASE_URL}/rest/v1/billed_orders?client_id=eq.${clientId}&select=order_id`,
-      {
-        headers: {
-          'apikey': SUPABASE_KEY,
-          'Authorization': `Bearer ${SUPABASE_KEY}`,
-        }
-      }
-    );
+    let r = await fetch(`${base}&select=order_id,billing_scope`, { headers });
     if (!r.ok) {
-      console.warn(`billed_orders fetch failed: ${r.status}`);
-      return new Set();
+      // Column missing (migration not applied yet) → legacy select
+      r = await fetch(`${base}&select=order_id`, { headers });
+      if (!r.ok) { console.warn(`billed_orders fetch failed: ${r.status}`); return out; }
     }
     const rows = await r.json();
-    return new Set(rows.map(r => String(r.order_id)));
+    rows.forEach(x => out.set(String(x.order_id), x.billing_scope === 'labels' ? 'labels' : 'full'));
+    return out;
   } catch (err) {
     console.warn(`billed_orders query error: ${err.message}`);
-    return new Set();
+    return out;
   }
+}
+
+// Split a list of shipments into the pieces billing needs.
+function splitPending(shipments, billedMap) {
+  const withFlags = shipments.map(s => {
+    const scope = billedMap.get(String(s.orderId));      // undefined | 'full' | 'labels'
+    return { s, needs_label: !scope, needs_pp: !scope || scope === 'labels', scope };
+  });
+  const labelPending = withFlags.filter(x => x.needs_label).map(x => x.s);
+  const ppPending    = withFlags.filter(x => x.needs_pp).map(x => x.s);
+  const pending      = withFlags.filter(x => x.needs_label || x.needs_pp);
+  const fullyBilled  = withFlags.filter(x => x.scope === 'full').map(x => x.s);
+  const labelsOnly   = withFlags.filter(x => x.scope === 'labels').map(x => x.s);
+  return { labelPending, ppPending, pending, fullyBilled, labelsOnly };
+}
+
+function orderIdEntry(x, withStore) {
+  const s = x.s;
+  const e = {
+    order_id:     String(s.orderId),
+    order_number: s.orderNumber || '',
+    carrier_cost: round(s.shipmentCost || 0),
+    weight_lb:    round(weightToLb(s.weight)),
+    pp_tier:      ppTierOf(weightToLb(s.weight)),
+    needs_label:  x.needs_label,
+    needs_pp:     x.needs_pp,
+  };
+  if (withStore) e.store = s._store || '';
+  return e;
 }
 
 exports.handler = async (event) => {
@@ -175,10 +218,10 @@ exports.handler = async (event) => {
 
   try {
     // Fetch shipments + stores list + billed orders set in parallel
-    const [shipRes, storeList, billedSet] = await Promise.all([
+    const [shipRes, storeList, billedMap] = await Promise.all([
       fetchAllPages(`${SS}/shipments?shipDateStart=${start}&shipDateEnd=${end}`, auth, MAX_PAGES_SHIPMENTS),
       ssGet(`${SS}/stores?showInactive=false`, auth).catch(() => []),
-      getBilledOrderIds(clientId),
+      getBilledOrders(clientId),
     ]);
     const allShipments = shipRes.items;
 
@@ -200,13 +243,12 @@ exports.handler = async (event) => {
     if (storePatterns.length) {
       const patSet     = new Set(storePatterns);
       const allMatched = enriched.filter(s => patSet.has(s._store));
-      const unbilled   = allMatched.filter(s => !billedSet.has(String(s.orderId)));
-      const billed     = allMatched.filter(s =>  billedSet.has(String(s.orderId)));
-      const tiers      = tallyTiers(unbilled);
+      const sp         = splitPending(allMatched, billedMap);
+      const tiers      = tallyTiers(sp.ppPending);
 
-      // Unbilled shipments per matched store (for the status line in the UI)
+      // Label-pending shipments per matched store (for the status line in the UI)
       const storesMatched = {};
-      unbilled.forEach(s => { storesMatched[s._store] = (storesMatched[s._store] || 0) + 1; });
+      sp.labelPending.forEach(s => { storesMatched[s._store] = (storesMatched[s._store] || 0) + 1; });
 
       return {
         statusCode: 200,
@@ -216,28 +258,26 @@ exports.handler = async (event) => {
           store,
           storesQueried: storePatterns,
           storesMatched,
-          count:         unbilled.length,
+          count:         sp.labelPending.length,
+          ppCount:       sp.ppPending.length,
           totalCount:    enriched.length,
-          carrierCost:   round(unbilled.reduce((s, x) => s + (x.shipmentCost || 0), 0)),
+          carrierCost:   round(sp.labelPending.reduce((s, x) => s + (x.shipmentCost || 0), 0)),
           storeMatched:  allMatched.length > 0,
           storeNames:    allStoreNames,
-          // Pick & Pack weight-tier order counts
+          // Pick & Pack weight-tier order counts (P&P-pending orders)
           ppSmall:      tiers.ppSmall,
           ppStandard:   tiers.ppStandard,
           ppOversized:  tiers.ppOversized,
-          // order IDs for billed_orders tracking (now include tier + weight)
-          orderIds: unbilled.map(s => ({
-            order_id:     String(s.orderId),
-            order_number: s.orderNumber || '',
-            store:        s._store || '',
-            carrier_cost: round(s.shipmentCost || 0),
-            weight_lb:    round(weightToLb(s.weight)),
-            pp_tier:      ppTierOf(weightToLb(s.weight)),
-          })),
-          // informative billed counter
+          ppPendingFromMidMonth: sp.labelsOnly.length,
+          // every order with any pending charge, flagged
+          orderIds: sp.pending.map(x => orderIdEntry(x, true)),
           billed: {
-            count:       billed.length,
-            carrierCost: round(billed.reduce((s, x) => s + (x.shipmentCost || 0), 0)),
+            count:       sp.fullyBilled.length,
+            carrierCost: round(sp.fullyBilled.reduce((s, x) => s + (x.shipmentCost || 0), 0)),
+          },
+          labelOnlyBilled: {
+            count:       sp.labelsOnly.length,
+            carrierCost: round(sp.labelsOnly.reduce((s, x) => s + (x.shipmentCost || 0), 0)),
           },
         })
       };
@@ -276,6 +316,7 @@ exports.handler = async (event) => {
           mode:        'cf1',
           cf1,
           count:       0,
+          ppCount:     0,
           carrierCost: 0,
           totalCount:  enriched.length,
           storeNames:  allStoreNames,
@@ -290,11 +331,10 @@ exports.handler = async (event) => {
       };
     }
 
-    const orderIdSet        = new Set(matchedOrders.map(o => o.orderId));
-    const matchedShipments  = enriched.filter(s => orderIdSet.has(s.orderId));
-    const unbilledShipments = matchedShipments.filter(s => !billedSet.has(String(s.orderId)));
-    const billedShipments   = matchedShipments.filter(s =>  billedSet.has(String(s.orderId)));
-    const tiers             = tallyTiers(unbilledShipments);
+    const orderIdSet       = new Set(matchedOrders.map(o => o.orderId));
+    const matchedShipments = enriched.filter(s => orderIdSet.has(s.orderId));
+    const sp               = splitPending(matchedShipments, billedMap);
+    const tiers            = tallyTiers(sp.ppPending);
 
     return {
       statusCode: 200,
@@ -302,25 +342,25 @@ exports.handler = async (event) => {
       body: JSON.stringify({
         mode:         'cf1',
         cf1,
-        count:        unbilledShipments.length,
+        count:        sp.labelPending.length,
+        ppCount:      sp.ppPending.length,
         ordersTagged: matchedOrders.length,
         totalCount:   enriched.length,
-        carrierCost:  round(unbilledShipments.reduce((sum, s) => sum + (s.shipmentCost || 0), 0)),
+        carrierCost:  round(sp.labelPending.reduce((sum, s) => sum + (s.shipmentCost || 0), 0)),
         storeNames:   allStoreNames,
-        // Pick & Pack weight-tier order counts
+        // Pick & Pack weight-tier order counts (P&P-pending orders)
         ppSmall:      tiers.ppSmall,
         ppStandard:   tiers.ppStandard,
         ppOversized:  tiers.ppOversized,
-        orderIds: unbilledShipments.map(s => ({
-          order_id:     String(s.orderId),
-          order_number: s.orderNumber || '',
-          carrier_cost: round(s.shipmentCost || 0),
-          weight_lb:    round(weightToLb(s.weight)),
-          pp_tier:      ppTierOf(weightToLb(s.weight)),
-        })),
+        ppPendingFromMidMonth: sp.labelsOnly.length,
+        orderIds: sp.pending.map(x => orderIdEntry(x, false)),
         billed: {
-          count:       billedShipments.length,
-          carrierCost: round(billedShipments.reduce((s, x) => s + (x.shipmentCost || 0), 0)),
+          count:       sp.fullyBilled.length,
+          carrierCost: round(sp.fullyBilled.reduce((s, x) => s + (x.shipmentCost || 0), 0)),
+        },
+        labelOnlyBilled: {
+          count:       sp.labelsOnly.length,
+          carrierCost: round(sp.labelsOnly.reduce((s, x) => s + (x.shipmentCost || 0), 0)),
         },
         cf1Window,
       })
