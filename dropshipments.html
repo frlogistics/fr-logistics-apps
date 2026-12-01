@@ -247,6 +247,28 @@
     margin:12px 0;
   }
   .grp-note strong { font-weight:700; }
+
+  /* ── Day 10: stock orders (inventory in SkuVault, order by email) ───── */
+  .stk-chip {
+    display:inline-block; margin-right:6px; padding:1px 7px; border-radius:999px;
+    background:#ede9fe; color:#5b21b6; font-family:'DM Mono',monospace;
+    font-size:10px; font-weight:700; letter-spacing:.04em; vertical-align:middle;
+  }
+  .sv-chip {
+    display:inline-block; margin-left:6px; padding:1px 7px; border-radius:999px;
+    font-family:'DM Mono',monospace; font-size:10px; font-weight:700; vertical-align:middle;
+  }
+  .sv-chip.sv-failed  { background:#fee2e2; color:#991b1b; }
+  .sv-chip.sv-sending { background:#fef3c7; color:#92400e; }
+  .pick-bins { display:flex; flex-wrap:wrap; gap:6px; margin:8px 0 4px; }
+  .pick-bin {
+    border:1px solid var(--border); background:#fff; border-radius:8px; padding:6px 10px;
+    font-family:'DM Mono',monospace; font-size:12px; cursor:pointer;
+  }
+  .pick-bin.sel { border-color:#5b21b6; background:#ede9fe; color:#5b21b6; font-weight:700; }
+  .pick-msg { font-size:12.5px; line-height:1.5; margin-top:10px; padding:9px 12px; border-radius:8px; display:none; }
+  .pick-msg.err  { display:block; background:#fef2f2; color:#991b1b; border-left:3px solid #f87171; }
+  .pick-msg.warn { display:block; background:#fffbeb; color:#92400e; border-left:3px solid #f59e0b; }
   .grp-list { margin:14px 0; border:1px solid var(--border); border-radius:10px; overflow:hidden; }
   .grp-item {
     display:grid; grid-template-columns:44px 1fr auto; gap:10px; align-items:center;
@@ -1316,6 +1338,29 @@
   </div>
 </div>
 
+<!-- Modal: pick a STOCK order (Day 10) — scan the product, choose the bin -->
+<div class="modal-backdrop" id="pickModal">
+  <div class="modal-box" style="max-width: 520px;">
+    <h3>📦 Pick de inventario</h3>
+    <div style="background:#f8fafc; padding:12px 14px; border-radius:10px; margin:12px 0 4px 0; font-size:13px; line-height:1.7;">
+      <div>Orden: <strong id="pickOrder" style="font-family:'DM Mono'">—</strong></div>
+      <div>SKU: <strong id="pickSku" style="font-family:'DM Mono'">—</strong> · Cantidad: <strong id="pickQty">—</strong></div>
+      <div id="pickFree" style="color:var(--muted); font-size:12px;"></div>
+    </div>
+    <p style="margin-top:12px;">1. Escanea el producto (SKU o código de barras)</p>
+    <input id="pickScan" placeholder="Escanear producto…" autocomplete="off">
+    <p style="margin-top:12px;">2. Bin de donde lo sacas</p>
+    <div class="pick-bins" id="pickBins"></div>
+    <input id="pickLocation" placeholder="Escanear o escribir el bin (ej. F0301)" autocomplete="off" style="text-transform:uppercase;">
+    <div class="pick-msg" id="pickMsg"></div>
+    <div class="modal-actions">
+      <button class="btn" onclick="closePickModal()">Cancelar</button>
+      <button class="btn" id="pickForceBtn" style="display:none; background:#fef3c7; color:#92400e; border:1px solid #fde68a;">Sí, lo saqué de ahí</button>
+      <button class="btn btn-primary" id="pickConfirmBtn">✓ Confirmar pick</button>
+    </div>
+  </div>
+</div>
+
 <!-- Modal: packaging used (asked when shipping an order with no packaging confirmed) -->
 <div class="modal-backdrop" id="packModal">
   <div class="modal-box" style="max-width: 560px;">
@@ -1550,10 +1595,18 @@
       if ($("#detail").classList.contains("open") && $("#dTracking").textContent === row.tracking_number) {
         renderDetail(state.rows.find(r => r.id === id));
       }
-      toast(actionMessage(action, row.tracking_number));
+      // Day 10: a stock order ships even if SkuVault refused the move — say so loudly.
+      if (j.skuvault && j.skuvault.ok === false && !j.skuvault.skipped) {
+        toast(`${action === "ship" ? "Despachada" : "Revertida"}, pero SkuVault NO se actualizó: ${j.skuvault.error || "error"}. Reintenta desde el detalle.`, { error: true, ms: 10000 });
+      } else {
+        toast(actionMessage(action, row.tracking_number));
+      }
     } catch (e) {
       // Guard Opción 2 (backend): orphan sin email/label no puede pasar a received.
-      if (e.message && (e.message.includes("ORPHAN_NO_DOCS") || e.message.includes("no email/label"))) {
+      if (e.payload && e.payload.code === "USE_PICK") {
+        // Day 10: stock orders are picked, not received.
+        openPickModal(id);
+      } else if (e.message && (e.message.includes("ORPHAN_NO_DOCS") || e.message.includes("no email/label"))) {
         toast("Recibido físico, pero sin email/label → queda en Orphans hasta el match.", { error: true });
       } else if (e.payload && e.payload.code === "NO_OUTBOUND") {
         // Day 7: shipping a package with no outbound tracking. Open Link
@@ -3157,8 +3210,8 @@
           <div><span class="carrier-pill ${carrierClass(r.carrier)}">${escapeHtml(r.carrier || "—")}</span></div>
           <div style="font-size: 12px; color: var(--muted);">${escapeHtml(r.outbound_carrier || "—")}${platform}</div>
           <div class="content-cell">
-            ${packChip(r)}${r.qty_boxes > 1 ? `<span class="content-qty">×${r.qty_boxes}</span>` : ""}
-            ${r.content ? escapeHtml(r.content) : '<em style="color: #a0aec0;">no content parsed</em>'}
+            ${r.is_stock ? `<span class="stk-chip" title="Sale del inventario del cliente (SkuVault)">STOCK</span>` : ""}${packChip(r)}${r.qty_boxes > 1 ? `<span class="content-qty">×${r.qty_boxes}</span>` : ""}
+            ${r.content ? escapeHtml(r.content) : '<em style="color: #a0aec0;">no content parsed</em>'}${svChip(r)}
           </div>
           <div><span class="status-badge sb-${r.status}">${r.status === "cancelled" ? "voided" : r.status}</span></div>
           <div class="age">${fmtAge(r.email_received_at || r.physical_received_at)}</div>
@@ -3299,11 +3352,21 @@
   }
   $("#backdrop").addEventListener("click", closeDetail);
 
+  // Day 10: SkuVault state of a stock order, only when it needs attention.
+  function svChip(r) {
+    if (!r.is_stock) return "";
+    if (r.sv_status === "failed")  return `<span class="sv-chip sv-failed" title="${escapeHtml(r.sv_error || "")}">SkuVault ✗</span>`;
+    if (r.sv_status === "sending") return `<span class="sv-chip sv-sending">SkuVault…</span>`;
+    return "";
+  }
+
   function renderDetail(r) {
     const clientName = r.client?.company || r.client?.name || r.config?.display_name || "—";
     const steps = [
       { label: "Email received",   time: r.email_received_at,    by: null },
-      { label: "Package received", time: r.physical_received_at, by: r.received_by },
+      r.is_stock
+        ? { label: `Picked${r.pick_location ? " · " + r.pick_location : ""}`, time: r.picked_at, by: r.picked_by }
+        : { label: "Package received", time: r.physical_received_at, by: r.received_by },
       { label: "Label printed",    time: r.labeled_at,           by: null },
       { label: "Shipped",          time: r.shipped_at,           by: r.shipped_by }
     ];
@@ -3367,7 +3430,16 @@
       <div class="detail-row"><span class="k">Status</span><span class="v"><span class="status-badge sb-${r.status}">${r.status === "cancelled" ? "voided" : r.status}</span></span></div>
       ${voidBox}
       <div class="detail-row"><span class="k">Order ID</span><span class="v mono">${escapeHtml(r.order_id || "—")}</span></div>
-      <div class="detail-row"><span class="k">Inbound carrier</span><span class="v">${escapeHtml(r.carrier || "—")}</span></div>
+      ${r.is_stock ? `
+      <div class="detail-row"><span class="k">Stock order</span><span class="v"><span class="stk-chip">STOCK</span><span class="mono">${escapeHtml(r.sku || "—")}</span> × ${r.qty || 1}</span></div>
+      <div class="detail-row"><span class="k">Pick location</span><span class="v mono">${escapeHtml(r.pick_location || "—")}</span></div>
+      <div class="detail-row"><span class="k">SkuVault</span><span class="v">${
+        r.sv_status === "removed"  ? `✓ descontado ${fmtDateTime(r.sv_removed_at)}`
+      : r.sv_status === "failed"   ? `<span style="color:#991b1b;">✗ no se descontó — ${escapeHtml(r.sv_error || "")}</span>`
+      : r.sv_status === "sending"  ? "enviando…"
+      : r.sv_status === "restored" ? "↶ devuelto al bin"
+      : "se descuenta al despachar"}${r.sv_error && r.sv_status === "removed" ? `<br><small style="color:#92400e;">${escapeHtml(r.sv_error)}</small>` : ""}</span></div>`
+      : `<div class="detail-row"><span class="k">Inbound carrier</span><span class="v">${escapeHtml(r.carrier || "—")}</span></div>`}
       <div class="detail-row"><span class="k">Content</span><span class="v">${r.content ? escapeHtml(r.content) : '<em>no content parsed</em>'}</span></div>
       <div class="detail-row"><span class="k">Qty boxes</span><span class="v mono">${r.qty_boxes || 1}</span></div>
       ${packBlock}
@@ -3400,6 +3472,27 @@
   function renderActionBar(r) {
     const id = r.id;
     const hasLabel = !!r.label_url;
+
+    // Day 10: stock orders are picked from the bin, never "received".
+    if (r.is_stock && r.status === "pending") {
+      return `<div class="action-bar">
+        <button class="btn btn-primary btn-lg" onclick="openPickModal('${id}')">📦 Pick</button>
+        <button class="btn btn-danger" onclick="openReasonModal('${id}')">Flag exception</button>
+        <button class="btn btn-danger" onclick="openVoidModal('${id}')" title="Anular esta orden (duplicada, venta cancelada…)">🗑 Anular</button>
+      </div>`;
+    }
+    if (r.is_stock && r.status === "exception") {
+      return `<div class="action-bar">
+        <button class="btn btn-primary" onclick="doAction('${id}','resolve')">✓ Resolve → pending</button>
+        <button class="btn btn-danger" onclick="openVoidModal('${id}')" title="Anular esta orden (duplicada, venta cancelada…)">🗑 Anular</button>
+      </div>`;
+    }
+    if (r.is_stock && r.status === "shipped" && (r.sv_status === "failed" || r.sv_status == null)) {
+      return `<div class="action-bar">
+        <button class="btn btn-primary" onclick="svRetry('${id}')">↻ Descontar en SkuVault</button>
+        <button class="btn" onclick="doAction('${id}','revert')" title="Back to labeled">↶ Undo ship</button>
+      </div>`;
+    }
 
     // Each branch only shows the buttons relevant to the current status.
     switch (r.status) {
@@ -3708,6 +3801,17 @@
       const viaOutbound = matchField === "outbound_tracking";
       const viaLabel = viaOutbound ? " · via outbound label" : "";
 
+      // Day 10: a stock order found by its label → straight to the pick.
+      if (match.is_stock && match.status === "pending") {
+        openPickModal(match.id);
+        return;
+      }
+      if (match.is_stock && match.status === "exception") {
+        highlightAndOpen(match);
+        toast(`Orden de stock en excepción: ${match.exception_reason || "revisa el detalle"}`, { error: true, ms: 8000 });
+        return;
+      }
+
       // Path 1: pending/exception → prompt confirm receive
       if (match.status === "pending" || match.status === "exception") {
         openScanConfirmModal(match, { viaOutbound });
@@ -3918,10 +4022,126 @@
     }
   });
 
+  // ─── Day 10: pick of a STOCK order ─────────────────────────────────
+  // Scan the product (must be the ordered SKU) and say which bin it came
+  // from. The server re-checks both; a bin that the SkuVault mirror does not
+  // show with enough units asks for a deliberate confirmation.
+  let _pickId = null;
+  let _pickForce = false;
+  function setPickMsg(text, kind) {
+    const el = $("#pickMsg");
+    el.className = "pick-msg" + (kind ? " " + kind : "");
+    el.textContent = text || "";
+  }
+  async function openPickModal(id) {
+    if (!requireOperator()) return;
+    const r = findRow(id);
+    if (!r) { toast("Row not found in local state", { error: true }); return; }
+    _pickId = id; _pickForce = false;
+    $("#pickOrder").textContent = r.order_id || "—";
+    $("#pickSku").textContent = r.sku || "—";
+    $("#pickQty").textContent = r.qty || 1;
+    $("#pickFree").textContent = "Buscando ubicaciones…";
+    $("#pickScan").value = "";
+    $("#pickLocation").value = "";
+    $("#pickBins").innerHTML = "";
+    $("#pickForceBtn").style.display = "none";
+    setPickMsg("", "");
+    $("#pickModal").classList.add("open");
+    setTimeout(() => $("#pickScan").focus(), 60);
+    try {
+      const s = await apiGet({ action: "stock", id });
+      const synced = s.mirror_synced_at ? ` · espejo SkuVault ${fmtDateTime(s.mirror_synced_at)}` : "";
+      $("#pickFree").textContent = `Disponibles para esta orden: ${Math.max(0, s.free)} (en SkuVault ${s.on_hand}, comprometidas en otras órdenes ${s.held})${synced}`;
+      $("#pickBins").innerHTML = (s.locations || []).map((l, i) =>
+        `<button type="button" class="pick-bin" data-loc="${escapeHtml(l.location_code)}">${escapeHtml(l.location_code)} · ${l.quantity}</button>`
+      ).join("") || `<span style="font-size:12px; color:#991b1b;">SkuVault no muestra este SKU en ningún bin.</span>`;
+      $$("#pickBins .pick-bin").forEach(b => b.addEventListener("click", () => {
+        $("#pickLocation").value = b.dataset.loc;
+        $$("#pickBins .pick-bin").forEach(x => x.classList.toggle("sel", x === b));
+        _pickForce = false; $("#pickForceBtn").style.display = "none"; setPickMsg("", "");
+      }));
+      // One bin only → preselect it; the operator just scans the product.
+      const only = $$("#pickBins .pick-bin");
+      if (only.length === 1) only[0].click();
+    } catch (e) {
+      $("#pickFree").textContent = "No se pudo leer el stock: " + e.message;
+    }
+  }
+  function closePickModal() {
+    $("#pickModal").classList.remove("open");
+    _pickId = null; _pickForce = false;
+    setTimeout(() => $("#scan").focus(), 40);
+  }
+  window.openPickModal = openPickModal;
+  window.closePickModal = closePickModal;
+
+  async function submitPick(force) {
+    if (!_pickId) return;
+    const id = _pickId;
+    const scanned = $("#pickScan").value.trim();
+    const location = $("#pickLocation").value.trim().toUpperCase();
+    if (!scanned) { setPickMsg("Escanea el producto.", "err"); $("#pickScan").focus(); return; }
+    if (!location) { setPickMsg("Indica el bin.", "err"); $("#pickLocation").focus(); return; }
+    $("#pickConfirmBtn").disabled = true;
+    try {
+      const j = await apiPost({ action: "pick", id, scanned_code: scanned, location_code: location, operator: state.operator, confirm_location: force === true });
+      if (j.row) mergeRow(id, j.row);
+      closePickModal();
+      renderRows(); renderCounts(); refreshDrawerIfOpen(id);
+      toast(`✓ Pick · ${j.row?.sku || ""} desde ${location}${j.location_confirmed ? " (confirmado a mano)" : ""} — imprime la etiqueta`);
+    } catch (e) {
+      const p = e.payload || {};
+      if (p.code === "WRONG_ITEM") {
+        setPickMsg(p.error, "err");
+        $("#pickScan").value = ""; $("#pickScan").focus();
+      } else if (p.code === "LOCATION_STOCK") {
+        const alt = (p.locations || []).map(l => `${l.location_code} (${l.quantity})`).join(", ");
+        setPickMsg(`${p.error}${alt ? ` Bins con stock: ${alt}.` : ""} ${p.hint || ""}`, "warn");
+        $("#pickForceBtn").style.display = "";
+      } else {
+        setPickMsg(e.message, "err");
+      }
+    } finally {
+      $("#pickConfirmBtn").disabled = false;
+    }
+  }
+  $("#pickConfirmBtn").addEventListener("click", () => submitPick(false));
+  $("#pickForceBtn").addEventListener("click", () => submitPick(true));
+  $("#pickScan").addEventListener("keydown", (e) => {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    if ($("#pickLocation").value.trim()) submitPick(false);
+    else $("#pickLocation").focus();
+  });
+  $("#pickLocation").addEventListener("keydown", (e) => {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    submitPick(false);
+  });
+  $("#pickLocation").addEventListener("input", () => {
+    $("#pickForceBtn").style.display = "none"; setPickMsg("", "");
+    $$("#pickBins .pick-bin").forEach(x => x.classList.toggle("sel", x.dataset.loc === $("#pickLocation").value.trim().toUpperCase()));
+  });
+
+  window.svRetry = async function (id) {
+    if (!requireOperator()) return;
+    try {
+      const j = await apiPost({ action: "sv_retry", id, operator: state.operator });
+      if (j.row) mergeRow(id, j.row);
+      renderRows(); refreshDrawerIfOpen(id);
+      toast("✓ Descontado en SkuVault");
+    } catch (e) {
+      if (e.payload?.row) { mergeRow(id, e.payload.row); renderRows(); refreshDrawerIfOpen(id); }
+      toast("SkuVault: " + e.message, { error: true, ms: 9000 });
+    }
+  };
+
   // Escape key closes all modals or clears batch selection
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
-    if ($("#voidModal").classList.contains("open")) closeVoidModal();
+    if ($("#pickModal").classList.contains("open")) closePickModal();
+    else if ($("#voidModal").classList.contains("open")) closeVoidModal();
     else if ($("#packStockModal").classList.contains("open")) closePackStockModal();
     else if ($("#packModal").classList.contains("open")) closePackModal();
     else if ($("#processOrphanModal").classList.contains("open")) closeProcessOrphanModal();
