@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>FR-Logistics | Billing KPIs</title>
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet"/>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<style>
+:root{
+  --g1:#0ea55f;--g2:#065f46;--g3:#16a34a;--glt:#ecfdf5;
+  --text:#0f172a;--muted:#64748b;--faint:#94a3b8;--border:#e2e8f0;--bg:#f1f5f9;
+  --up:#15803d;--down:#b91c1c;
+  --shadow:0 1px 3px rgba(0,0,0,.07),0 4px 14px rgba(0,0,0,.05)
+}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+body{font-family:"DM Sans",Arial,sans-serif;background:var(--bg);color:var(--text);min-height:100vh}
+.wrap{max-width:1240px;margin:0 auto;padding:20px 16px 40px}
+.hdr{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;
+     padding:14px 20px;background:#fff;border:1px solid var(--border);border-top:4px solid var(--g1);
+     border-radius:12px;margin-bottom:14px;box-shadow:var(--shadow)}
+.brand{display:flex;align-items:center;gap:12px}
+.logo{width:42px;height:42px;background:linear-gradient(135deg,#065f46,#0ea55f);border-radius:10px;
+      display:flex;align-items:center;justify-content:center;font-family:"Syne",sans-serif;font-weight:800;font-size:15px;color:#fff}
+.brand h1{font-family:"Syne",sans-serif;font-size:17px;font-weight:800}
+.brand p{font-size:11px;color:var(--muted);margin-top:2px}
+.hdr a{font-size:12px;color:var(--g2);text-decoration:none;font-weight:600;border:1px solid #bbf7d0;background:var(--glt);padding:6px 12px;border-radius:8px}
+
+.ctrl{display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;background:#fff;border:1px solid var(--border);
+      border-radius:12px;padding:12px 16px;margin-bottom:14px;box-shadow:var(--shadow)}
+.ctrl label{display:block;font-size:10px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px}
+.ctrl select,.ctrl input{padding:7px 10px;border:1px solid #cbd5e1;border-radius:7px;font:600 13px "DM Sans",sans-serif;color:var(--text);background:#fff}
+.btn{padding:8px 14px;border:none;border-radius:8px;font:700 13px "DM Sans",sans-serif;cursor:pointer}
+.btn-p{background:linear-gradient(135deg,#0ea55f,#16a34a);color:#fff}
+.btn-s{background:#fff;color:var(--g2);border:1px solid #bbf7d0}
+.cmp{font-size:12px;color:var(--muted);margin-left:auto;text-align:right;line-height:1.5}
+.cmp b{color:var(--text)}
+
+.err{display:none;background:#fef2f2;border:1px solid #fecaca;color:#991b1b;border-radius:10px;padding:10px 14px;margin-bottom:14px;font-size:13px}
+.loading{height:3px;border-radius:3px;background:linear-gradient(90deg,#065f46,#86efac,#065f46);background-size:400px;animation:sh 1.2s infinite;visibility:hidden;margin-bottom:10px}
+.loading.on{visibility:visible}
+@keyframes sh{0%{background-position:-400px 0}100%{background-position:400px 0}}
+
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:14px}
+.kpi{background:#fff;border:1px solid var(--border);border-radius:12px;padding:14px 16px;box-shadow:var(--shadow);position:relative}
+.kpi.hero{border-top:3px solid var(--g1)}
+.kpi .l{font-size:10.5px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.5px}
+.kpi .v{font-family:"Syne",sans-serif;font-size:26px;font-weight:800;margin:6px 0 4px;line-height:1.05}
+.kpi .s{font-size:11.5px;color:var(--muted)}
+.kpi .d{font-size:11.5px;font-weight:700;margin-top:6px}
+.up{color:var(--up)}.down{color:var(--down)}.flat{color:var(--faint)}
+.kpi .info{position:absolute;top:10px;right:12px;font-size:11px;color:var(--faint);cursor:help}
+
+.grid2{display:grid;grid-template-columns:2fr 1fr;gap:14px;margin-bottom:14px}
+.card{background:#fff;border:1px solid var(--border);border-radius:12px;box-shadow:var(--shadow);margin-bottom:14px;overflow:hidden}
+.grid2 .card{margin-bottom:0}
+.ch{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 16px;border-bottom:1px solid var(--border);background:#f8fafc}
+.ch h3{font-family:"Syne",sans-serif;font-size:13.5px;font-weight:700}
+.ch span{font-size:11px;color:var(--muted)}
+.cb{padding:14px 16px}
+.chartbox{position:relative;width:100%}
+
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:10px;font-size:11.5px;color:#475569}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th{background:#065f46;color:#fff;font-weight:700;font-size:11px;text-transform:uppercase;letter-spacing:.3px;padding:8px 10px;text-align:right;white-space:nowrap;cursor:pointer;user-select:none}
+th:first-child,td:first-child{text-align:left}
+td{padding:8px 10px;border-bottom:1px solid #f1f5f9;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+tbody tr:nth-child(even){background:#f8fafc}
+tbody tr:hover{background:#ecfdf5}
+tfoot td{font-weight:800;color:#065f46;border-top:2px solid #065f46;background:#fff}
+td .sub{display:block;font-size:10.5px;color:var(--faint);font-weight:500}
+.bar{height:6px;border-radius:3px;background:#e2e8f0;overflow:hidden;width:70px;display:inline-block;vertical-align:middle;margin-left:6px}
+.bar>b{display:block;height:100%;background:var(--g3)}
+.tscroll{overflow-x:auto}
+.zero{color:#cbd5e1}
+.foot{font-size:11px;color:var(--faint);line-height:1.6;margin-top:6px}
+.foot b{color:var(--muted)}
+
+@media(max-width:900px){.kpis{grid-template-columns:repeat(2,1fr)}.grid2{grid-template-columns:1fr}.cmp{margin-left:0;text-align:left}}
+@media print{.ctrl .btn,.hdr a{display:none}body{background:#fff}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="hdr">
+    <div class="brand">
+      <div class="logo">FR</div>
+      <div><h1>Billing KPIs</h1><p>What was dispatched, invoiced and kept · by service period</p></div>
+    </div>
+    <div style="display:flex;gap:8px">
+      <a href="billing.html">&#129534; Billing Generator</a>
+      <a href="portal.html">&#8592; Portal</a>
+    </div>
+  </div>
+
+  <div class="ctrl">
+    <div>
+      <label for="preset">Period</label>
+      <select id="preset" onchange="onPreset()"></select>
+    </div>
+    <div>
+      <label for="dStart">From</label>
+      <input id="dStart" type="date" onchange="onCustom()"/>
+    </div>
+    <div>
+      <label for="dEnd">To</label>
+      <input id="dEnd" type="date" onchange="onCustom()"/>
+    </div>
+    <button class="btn btn-p" onclick="load()">&#8635; Update</button>
+    <button class="btn btn-s" onclick="exportCsv()">&#11015; Client table CSV</button>
+    <div class="cmp" id="cmpInfo">—</div>
+  </div>
+
+  <div class="loading" id="loading"></div>
+  <div class="err" id="err"></div>
+
+  <div class="kpis" id="kpis"></div>
+
+  <div class="grid2">
+    <div class="card">
+      <div class="ch"><h3>Invoiced per month · last 12 months</h3><span id="trendNote"></span></div>
+      <div class="cb">
+        <div class="chartbox" style="height:270px"><canvas id="cTrend"></canvas></div>
+        <div class="legend" id="legend"></div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="ch"><h3>Revenue mix</h3><span>selected period</span></div>
+      <div class="cb"><div class="chartbox" style="height:300px"><canvas id="cMix"></canvas></div></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="ch"><h3>Invoiced by client</h3><span>stacked by service type</span></div>
+    <div class="cb"><div class="chartbox" id="clientBox" style="height:300px"><canvas id="cClient"></canvas></div></div>
+  </div>
+
+  <div class="card">
+    <div class="ch"><h3>Summary by client</h3><span>click a column to sort</span></div>
+    <div class="tscroll">
+      <table id="tClient">
+        <thead><tr id="tClientHead"></tr></thead>
+        <tbody id="tClientBody"></tbody>
+        <tfoot id="tClientFoot"></tfoot>
+      </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="ch"><h3>Invoices in the period</h3><span id="invCount"></span></div>
+    <div class="tscroll">
+      <table>
+        <thead><tr>
+          <th>Invoice</th><th style="text-align:left">Client</th><th style="text-align:left">Service period</th>
+          <th style="text-align:left">Generated</th><th>Labelled orders</th><th>Carrier cost</th><th>Minimum top-up</th><th>Total</th>
+        </tr></thead>
+        <tbody id="tInvBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="foot">
+    <b>How it's counted.</b> An invoice belongs to the period that contains the end of its service period (November invoices generated on Dec 1 count as November).
+    <b>FR revenue</b> = invoiced − carrier cost of the shipping labels (what FR keeps).
+    <b>Label margin</b> = labels invoiced − carrier cost.
+    <b>Labelled orders</b> = orders with a ShipStation label billed in the invoice. <b>Casillero orders</b> = dropship outbound orders.
+    <b>Minimum top-up</b> = amount added to reach the client's monthly minimum.
+    Comparisons are against the previous period of the same length. Source: billing_runs + billed_orders (Supabase).
+  </div>
+</div>
+
+<script>
+const API = '/.netlify/functions/billing-kpis';
+const CATS = [
+  { k:'fulfillment', n:'Fulfillment (Pick & Pack)', c:'#065f46' },
+  { k:'casillero',   n:'Casillero / Dropship',      c:'#10b981' },
+  { k:'labels',      n:'Shipping labels',           c:'#1e293b' },
+  { k:'storage',     n:'Storage',                   c:'#38bdf8' },
+  { k:'receiving',   n:'Receiving',                 c:'#a3e635' },
+  { k:'returns',     n:'Returns',                   c:'#8b5cf6' },
+  { k:'prep',        n:'FBA prep & value-added',    c:'#fb7185' },
+  { k:'outbound',    n:'B2B outbound',              c:'#0e7490' },
+  { k:'other',       n:'Other services',            c:'#94a3b8' },
+  { k:'minimum',     n:'Minimum top-up',            c:'#f59e0b' },
+];
+const g = id => document.getElementById(id);
+const money = (v, d = 2) => '$' + Number(v || 0).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+const int = v => Number(v || 0).toLocaleString('en-US', { maximumFractionDigits: 0 });
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
+const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const fmtDay = s => { const [y, m, d] = s.split('-').map(Number); return `${MONTHS[m - 1]} ${d}, ${y}`; };
+const monthLbl = m => { const [y, mm] = m.split('-').map(Number); return `${MONTHS[mm - 1]} ${String(y).slice(2)}`; };
+
+let DATA = null, charts = {}, sortKey = 'total', sortDir = -1;
+
+// ── Period presets ────────────────────────────────────────────────────────
+function presetRange(v) {
+  const t = new Date(), y = t.getFullYear(), m = t.getMonth();
+  const q = Math.floor(m / 3);
+  switch (v) {
+    case 'this_month':   return [new Date(y, m, 1), new Date(y, m + 1, 0)];
+    case 'last_month':   return [new Date(y, m - 1, 1), new Date(y, m, 0)];
+    case 'this_quarter': return [new Date(y, q * 3, 1), new Date(y, q * 3 + 3, 0)];
+    case 'last_quarter': return [new Date(y, q * 3 - 3, 1), new Date(y, q * 3, 0)];
+    case 'ytd':          return [new Date(y, 0, 1), new Date(y, 11, 31)];
+    case 'last_year':    return [new Date(y - 1, 0, 1), new Date(y - 1, 11, 31)];
+    case 'last_12':      return [new Date(y, m - 11, 1), new Date(y, m + 1, 0)];
+    default:
+      if (/^m:\d{4}-\d{2}$/.test(v)) { const [yy, mm] = v.slice(2).split('-').map(Number); return [new Date(yy, mm - 1, 1), new Date(yy, mm, 0)]; }
+      return null;
+  }
+}
+function buildPresets() {
+  const s = g('preset'), t = new Date();
+  const opts = [
+    ['last_month', 'Last month'], ['this_month', 'This month (to date)'],
+    ['last_quarter', 'Last quarter'], ['this_quarter', 'This quarter'],
+    ['ytd', 'Year to date'], ['last_12', 'Last 12 months'], ['last_year', 'Last year'],
+  ];
+  let h = opts.map(([v, n]) => `<option value="${v}">${n}</option>`).join('');
+  h += '<optgroup label="Month">';
+  for (let i = 0; i < 24; i++) {
+    const d = new Date(t.getFullYear(), t.getMonth() - i, 1);
+    h += `<option value="m:${ymd(d).slice(0, 7)}">${MONTHS[d.getMonth()]} ${d.getFullYear()}</option>`;
+  }
+  h += '</optgroup><option value="custom">Custom range</option>';
+  s.innerHTML = h;
+  // First days of the month → last month is what you're closing
+  s.value = t.getDate() <= 10 ? 'last_month' : 'this_month';
+  onPreset(true);
+}
+function onPreset(noLoad) {
+  const r = presetRange(g('preset').value);
+  if (r) { g('dStart').value = ymd(r[0]); g('dEnd').value = ymd(r[1]); }
+  if (!noLoad) load();
+}
+function onCustom() { g('preset').value = 'custom'; }
+
+// ── Load ──────────────────────────────────────────────────────────────────
+async function load() {
+  const start = g('dStart').value, end = g('dEnd').value;
+  if (!start || !end || start > end) { showErr('Pick a valid date range.'); return; }
+  g('loading').classList.add('on'); g('err').style.display = 'none';
+  try {
+    const r = await fetch(`${API}?start=${start}&end=${end}`);
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
+    DATA = d;
+    render();
+  } catch (e) {
+    showErr('Could not load billing data: ' + e.message);
+  } finally {
+    g('loading').classList.remove('on');
+  }
+}
+function showErr(m) { const e = g('err'); e.textContent = m; e.style.display = 'block'; }
+
+// ── Render ────────────────────────────────────────────────────────────────
+function delta(cur, prev, money_ = true, invert = false) {
+  if (!prev && !cur) return '<div class="d flat">—</div>';
+  if (!prev) return '<div class="d flat">new vs previous period</div>';
+  const p = (cur - prev) / Math.abs(prev) * 100;
+  const cls = Math.abs(p) < 0.5 ? 'flat' : ((p > 0) !== invert ? 'up' : 'down');
+  const arrow = Math.abs(p) < 0.5 ? '■' : (p > 0 ? '▲' : '▼');
+  const prevTxt = money_ ? money(prev, 0) : int(prev);
+  return `<div class="d ${cls}">${arrow} ${p > 0 ? '+' : ''}${p.toFixed(1)}% <span style="color:var(--faint);font-weight:500">vs ${prevTxt}</span></div>`;
+}
+
+function render() {
+  const k = DATA.kpis, p = DATA.prev;
+  g('cmpInfo').innerHTML = `Showing <b>${fmtDay(DATA.range.start)} – ${fmtDay(DATA.range.end)}</b><br>compared with ${fmtDay(DATA.prevRange.start)} – ${fmtDay(DATA.prevRange.end)}`;
+
+  const marginPct = k.carrierCost ? (k.labelMargin / k.carrierCost * 100) : 0;  // carrierCost only exists on tracked runs
+  const tiles = [
+    { hero:1, l:'Invoiced', v:money(k.total), s:`${k.invoices} invoices · ${k.clients} clients`, d:delta(k.total, p.total), i:'Sum of every invoice whose service period ends in the selected range' },
+    { hero:1, l:'FR revenue', v:money(k.frRevenue), s:`Invoiced minus ${money(k.carrierCost, 0)} carrier cost`, d:delta(k.frRevenue, p.frRevenue), i:'What FR keeps: invoiced minus what the carriers charge for the labels' },
+    { hero:1, l:'Label margin', v:money(k.labelMargin), s:`${marginPct.toFixed(1)}% over carrier cost` + (k.labelsUntracked > 0.5 ? ` · <span title="Label charges on invoices without per-order carrier cost (older invoices or manual lines). Not included in the margin; FR revenue may be overstated by their carrier cost." style="color:#b45309;cursor:help">${money(k.labelsUntracked, 0)} untracked ⓘ</span>` : ''), d:delta(k.labelMargin, p.labelMargin), i:'Shipping labels invoiced minus carrier cost' },
+    { hero:1, l:'Average invoice', v:money(k.avgInvoice), s:`${k.invoices} invoices`, d:delta(k.avgInvoice, p.avgInvoice), i:'Invoiced ÷ number of invoices' },
+    { l:'Labelled orders', v:int(k.ssOrders), s:`${int(k.ppOrders)} charged Pick & Pack`, d:delta(k.ssOrders, p.ssOrders, false), i:'Orders shipped with a ShipStation label and billed' },
+    { l:'Casillero orders', v:int(k.dsOrders), s:'Dropship outbound orders', d:delta(k.dsOrders, p.dsOrders, false), i:'Casillero / dropship outbound orders billed' },
+    { l:'Returns processed', v:int(k.returns), s:`${int(k.outboundCartons)} B2B cartons out · ${int(k.inboundUnits)} inbound units`, d:delta(k.returns, p.returns, false), i:'Return units processed and billed' },
+    { l:'Minimum top-up', v:money(k.minimumTopUp), s:`${k.clientsAtMinimum} client(s) below the minimum`, d:delta(k.minimumTopUp, p.minimumTopUp, true, true), i:'Amount added to reach monthly minimums — low activity accounts' },
+  ];
+  g('kpis').innerHTML = tiles.map(t => `
+    <div class="kpi${t.hero ? ' hero' : ''}">
+      <span class="info" title="${esc(t.i)}">&#9432;</span>
+      <div class="l">${t.l}</div><div class="v">${t.v}</div><div class="s">${t.s}</div>${t.d}
+    </div>`).join('');
+
+  g('legend').innerHTML = CATS.map(c => `<span><i style="background:${c.c}"></i>${c.n}</span>`).join('');
+  renderTrend(); renderMix(); renderClients(); renderClientTable(); renderInvoices();
+}
+
+const baseScales = {
+  x: { grid: { display: false }, border: { display: false }, ticks: { font: { size: 11 } } },
+  y: { grid: { color: 'rgba(0,0,0,.05)' }, border: { display: false }, ticks: { font: { size: 10 }, callback: v => '$' + Number(v).toLocaleString('en-US') } },
+};
+function mk(id, cfg) { if (charts[id]) charts[id].destroy(); charts[id] = new Chart(g(id), cfg); }
+
+function renderTrend() {
+  const t = DATA.trend, s = DATA.range.start.slice(0, 7), e = DATA.range.end.slice(0, 7);
+  const inSel = m => m >= s && m <= e;
+  mk('cTrend', {
+    type: 'bar',
+    data: {
+      labels: t.map(x => monthLbl(x.month)),
+      datasets: [
+        ...CATS.map(c => ({
+          label: c.n, data: t.map(x => x.byCategory[c.k]), stack: 's', borderRadius: 2,
+          backgroundColor: t.map(x => inSel(x.month) ? c.c : c.c + '55'),
+        })),
+        { type: 'line', label: 'FR revenue', data: t.map(x => x.frRevenue), borderColor: '#0f172a', backgroundColor: '#0f172a',
+          borderWidth: 2, borderDash: [4, 3], pointRadius: 2.5, tension: .25, order: -1 },
+      ],
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: { display: false },
+        tooltip: { callbacks: {
+          label: c => c.parsed.y ? `${c.dataset.label}: ${money(c.parsed.y)}` : null,
+          footer: items => 'Invoiced: ' + money(t[items[0].dataIndex].total) + ' · ' + t[items[0].dataIndex].invoices + ' invoices',
+        } },
+      },
+      scales: { x: { ...baseScales.x, stacked: true }, y: { ...baseScales.y, stacked: true } },
+    },
+  });
+  g('trendNote').textContent = 'faded bars = outside selected period · dashed line = FR revenue';
+}
+
+function renderMix() {
+  const b = DATA.byCategory, tot = DATA.kpis.total || 1;
+  const cats = CATS.filter(c => b[c.k] > 0);
+  mk('cMix', {
+    type: 'doughnut',
+    data: { labels: cats.map(c => c.n), datasets: [{ data: cats.map(c => b[c.k]), backgroundColor: cats.map(c => c.c), borderWidth: 2, borderColor: '#fff' }] },
+    options: {
+      responsive: true, maintainAspectRatio: false, cutout: '62%',
+      plugins: {
+        legend: { position: 'bottom', labels: { boxWidth: 10, font: { size: 11 }, generateLabels: ch => ch.data.labels.map((l, i) => ({
+          text: `${l}  ${(ch.data.datasets[0].data[i] / tot * 100).toFixed(0)}%`, fillStyle: ch.data.datasets[0].backgroundColor[i], strokeStyle: '#fff', index: i })) } },
+        tooltip: { callbacks: { label: c => `${c.label}: ${money(c.parsed)} (${(c.parsed / tot * 100).toFixed(1)}%)` } },
+      },
+    },
+    plugins: [{ id: 'center', afterDraw(ch) {
+      const { ctx, chartArea: a } = ch; const x = (a.left + a.right) / 2, y = (a.top + a.bottom) / 2;
+      ctx.save(); ctx.textAlign = 'center'; ctx.fillStyle = '#64748b'; ctx.font = '600 10px DM Sans';
+      ctx.fillText('INVOICED', x, y - 10); ctx.fillStyle = '#0f172a'; ctx.font = '800 17px Syne';
+      ctx.fillText(money(DATA.kpis.total, 0), x, y + 10); ctx.restore();
+    } }],
+  });
+}
+
+function renderClients() {
+  const rows = DATA.byClient;
+  g('clientBox').style.height = Math.max(160, rows.length * 34 + 50) + 'px';
+  mk('cClient', {
+    type: 'bar',
+    data: {
+      labels: rows.map(r => r.name.length > 28 ? r.name.slice(0, 27) + '…' : r.name),
+      datasets: CATS.map(c => ({ label: c.n, data: rows.map(r => r.cats[c.k]), backgroundColor: c.c, stack: 's', borderRadius: 2 })),
+    },
+    options: {
+      indexAxis: 'y', responsive: true, maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: { callbacks: {
+          label: c => c.parsed.x ? `${c.dataset.label}: ${money(c.parsed.x)}` : null,
+          footer: items => { const r = rows[items[0].dataIndex]; return `Total ${money(r.total)} · ${r.share}% of period`; },
+        } },
+      },
+      scales: {
+        x: { stacked: true, grid: { color: 'rgba(0,0,0,.05)' }, border: { display: false }, ticks: { font: { size: 10 }, callback: v => '$' + Number(v).toLocaleString('en-US') } },
+        y: { stacked: true, grid: { display: false }, border: { display: false }, ticks: { font: { size: 11.5 } } },
+      },
+    },
+  });
+}
+
+// ── Client table ──────────────────────────────────────────────────────────
+const COLS = [
+  { k:'name', n:'Client', f:r => `${esc(r.name)}<span class="sub">${esc(r.code)} · ${r.invoices} inv.</span>`, txt:r => r.name },
+  { k:'orders', n:'Orders', v:r => r.ssOrders + r.dsOrders, f:r => { const o = r.ssOrders + r.dsOrders; return o ? `${int(o)}<span class="sub">${r.dsOrders ? int(r.dsOrders) + ' casillero' : int(r.ssOrders) + ' labelled'}</span>` : '<span class="zero">—</span>'; } },
+  ...CATS.map(c => ({ k:c.k, n:c.n.replace(' (Pick & Pack)', '').replace(' / Dropship', '').replace('Shipping labels', 'Labels').replace('Other services', 'Other').replace('FBA prep & value-added', 'Prep').replace('B2B outbound', 'B2B out').replace('Minimum top-up', 'Minimum'), v:r => r.cats[c.k], money:1 })),
+  { k:'total', n:'Total', v:r => r.total, f:r => `<b>${money(r.total)}</b>` },
+  { k:'frRevenue', n:'FR revenue', v:r => r.frRevenue, money:1 },
+  { k:'share', n:'Share', v:r => r.share, f:r => `${r.share.toFixed(1)}%<span class="bar"><b style="width:${Math.min(100, r.share)}%"></b></span>` },
+  { k:'prevTotal', n:'vs prev.', v:r => r.prevTotal ? (r.total - r.prevTotal) / r.prevTotal * 100 : null, f:r => {
+      if (!r.prevTotal) return '<span class="zero">new</span>';
+      const p = (r.total - r.prevTotal) / r.prevTotal * 100;
+      return `<span class="${Math.abs(p) < 0.5 ? 'flat' : p > 0 ? 'up' : 'down'}">${p > 0 ? '+' : ''}${p.toFixed(0)}%</span><span class="sub">${money(r.prevTotal, 0)}</span>`; } },
+];
+function cellVal(c, r) { return c.v ? c.v(r) : (c.txt ? c.txt(r) : r[c.k]); }
+function renderClientTable() {
+  g('tClientHead').innerHTML = COLS.map(c => `<th onclick="sortBy('${c.k}')">${c.n}${sortKey === c.k ? (sortDir < 0 ? ' ▼' : ' ▲') : ''}</th>`).join('');
+  const rows = [...DATA.byClient].sort((a, b) => {
+    const c = COLS.find(x => x.k === sortKey); let va = cellVal(c, a), vb = cellVal(c, b);
+    if (typeof va === 'string') return va.localeCompare(vb) * sortDir;
+    return ((va ?? -1e9) - (vb ?? -1e9)) * sortDir;
+  });
+  g('tClientBody').innerHTML = rows.length ? rows.map(r => `<tr>${COLS.map(c => {
+    if (c.f) return `<td>${c.f(r)}</td>`;
+    const v = cellVal(c, r); return `<td>${v ? money(v) : '<span class="zero">—</span>'}</td>`;
+  }).join('')}</tr>`).join('') : `<tr><td colspan="${COLS.length}" style="text-align:center;color:var(--faint);padding:18px">No invoices in this period</td></tr>`;
+
+  const k = DATA.kpis, b = DATA.byCategory;
+  g('tClientFoot').innerHTML = `<tr><td>Total · ${k.clients} clients</td><td>${int(k.ssOrders + k.dsOrders)}</td>${CATS.map(c => `<td>${money(b[c.k])}</td>`).join('')}<td>${money(k.total)}</td><td>${money(k.frRevenue)}</td><td>100%</td><td>${DATA.prev.total ? ((k.total - DATA.prev.total) / DATA.prev.total * 100).toFixed(0) + '%' : '—'}</td></tr>`;
+}
+function sortBy(k) { if (sortKey === k) sortDir *= -1; else { sortKey = k; sortDir = k === 'name' ? 1 : -1; } renderClientTable(); }
+
+function renderInvoices() {
+  const inv = DATA.invoices;
+  g('invCount').textContent = `${inv.length} invoice(s)`;
+  g('tInvBody').innerHTML = inv.length ? inv.map(i => `<tr>
+    <td style="font-weight:600">${esc(i.invoice)}${i.scope === 'labels' ? '<span class="sub">labels only</span>' : ''}</td>
+    <td style="text-align:left">${esc(i.name)}</td>
+    <td style="text-align:left">${i.periodStart.slice(5)} → ${i.periodEnd.slice(5)}</td>
+    <td style="text-align:left">${i.generatedAt ? fmtDay(i.generatedAt.slice(0, 10)) : '—'}</td>
+    <td>${i.ssOrders || '<span class="zero">—</span>'}</td>
+    <td>${i.carrierCost ? money(i.carrierCost) : '<span class="zero">—</span>'}</td>
+    <td>${i.topUp ? money(i.topUp) : '<span class="zero">—</span>'}</td>
+    <td><b>${money(i.total)}</b></td></tr>`).join('')
+    : '<tr><td colspan="8" style="text-align:center;color:var(--faint);padding:18px">No invoices in this period</td></tr>';
+}
+
+function exportCsv() {
+  if (!DATA) return;
+  const head = ['Client', 'Code', 'Invoices', 'Labelled orders', 'Casillero orders', ...CATS.map(c => c.n), 'Total', 'Carrier cost', 'FR revenue', 'Share %', 'Previous period'];
+  const rows = DATA.byClient.map(r => [r.name, r.code, r.invoices, r.ssOrders, r.dsOrders, ...CATS.map(c => r.cats[c.k]), r.total, r.carrierCost, r.frRevenue, r.share, r.prevTotal]);
+  const csv = [head, ...rows].map(r => r.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+  a.download = `FR_Billing_KPIs_${DATA.range.start}_${DATA.range.end}.csv`;
+  a.click();
+}
+
+buildPresets();
+load();
+</script>
+</body>
+</html>
