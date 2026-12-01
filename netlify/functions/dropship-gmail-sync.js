@@ -43,6 +43,21 @@
 //        candidates found in the label so the pattern can be configured
 //        without guessing.
 //
+// Day 10 (2026-12-01): STOCK orders (hybrid accounts, first one QClick LLC).
+//        The client keeps inventory in SkuVault and sends ONE email per sale
+//        with the Mercado Envíos label attached — there is no inbound package.
+//        Enabled per client with dropship_client_configs.fulfillment_source =
+//        'stock'. For those clients:
+//          · the body must carry Order ID + SKU (+ optional Cantidad, default 1)
+//          · the row key is tracking_number = 'STK-<order_id>' (no inbound box)
+//          · the SKU must belong to the client (wh_sku_clients) and enough stock
+//            must be free in the SkuVault mirror (inventory_by_location), minus
+//            what other open stock orders already hold. Otherwise the row is
+//            created as an EXCEPTION with the reason — never dropped.
+//          · the row goes in as pending + is_stock=true; the warehouse PICKS it
+//            (dropshipments.js action=pick), and SkuVault is decremented when it
+//            ships. One SKU per order, by decision of Jose (1-dic-2026).
+//
 // Model: 1 Gmail message = 1 OUTBOUND ORDER = 1 DB row.
 //        (N rows may share one inbound tracking_number.)
 // Idempotent: uses (client_id, tracking_number, COALESCE(order_id,'')) unique
@@ -429,7 +444,7 @@ function detectCarrierFromTracking(tracking) {
 // they configure other parts of the pipeline. Running them as field regexes
 // would put junk in the parsed object.
 const META_KEYS = new Set(["block_separator", "label_file"]);
-const INT_FIELDS = new Set(["qty_boxes", "group_total"]);
+const INT_FIELDS = new Set(["qty_boxes", "group_total", "qty"]);
 
 function applyParsingRules(body, rules) {
   const out = {};
@@ -515,11 +530,198 @@ async function kickPackSuggest() {
   }
 }
 
+// ─── Day 10: STOCK orders ────────────────────────────────────────────────────
+const STOCK_PREFIX = "STK-";
+const OPEN_STOCK_STATUSES = "pending,received,labeled";
+
+function stockKey(orderId) {
+  return STOCK_PREFIX + String(orderId).trim();
+}
+
+// Pure: free units of one SKU. Exported for tests.
+//   locs     → inventory_by_location rows for the SKU (SkuVault mirror)
+//   held     → open stock orders holding the SKU (pending/received/labeled)
+//   recent   → stock orders already removed from SkuVault (sv_removed_at)
+// Units removed in SkuVault AFTER the mirror's last sync are still counted by
+// the mirror, so they are subtracted here; older removals are already in it.
+function computeFreeStock(locs, held, recent) {
+  const pickable = (locs || []).filter(l => !l.is_reserve);
+  const onHand = pickable.reduce((n, l) => n + (Number(l.quantity) || 0), 0);
+  const syncedAt = (locs || []).reduce((m, l) => (l.synced_at && (!m || l.synced_at > m) ? l.synced_at : m), null);
+  const heldUnits = (held || []).reduce((n, r) => n + (Number(r.qty) || 0), 0);
+  const notYetMirrored = (recent || [])
+    .filter(r => r.sv_removed_at && (!syncedAt || r.sv_removed_at > syncedAt))
+    .reduce((n, r) => n + (Number(r.qty) || 0), 0);
+  return {
+    on_hand: onHand,
+    held: heldUnits,
+    shipped_not_mirrored: notYetMirrored,
+    free: onHand - heldUnits - notYetMirrored,
+    mirror_synced_at: syncedAt,
+    locations: pickable.filter(l => Number(l.quantity) > 0)
+      .map(l => ({ location_code: l.location_code, quantity: Number(l.quantity) }))
+      .sort((a, b) => b.quantity - a.quantity)
+  };
+}
+
+async function freeStock(clientId, sku) {
+  const enc = encodeURIComponent(sku);
+  const since = new Date(Date.now() - 2 * 24 * 3600 * 1000).toISOString();
+  const [locs, held, recent] = await Promise.all([
+    sbSelect("inventory_by_location", `?sku=eq.${enc}&select=location_code,quantity,is_reserve,synced_at`),
+    sbSelect("dropshipments", `?client_id=eq.${clientId}&is_stock=eq.true&sku=eq.${enc}&status=in.(${OPEN_STOCK_STATUSES})&select=id,qty`),
+    sbSelect("dropshipments", `?client_id=eq.${clientId}&is_stock=eq.true&sku=eq.${enc}&sv_removed_at=gte.${since}&select=id,qty,sv_removed_at`)
+  ]);
+  return computeFreeStock(locs, held, recent);
+}
+
+// The client may write the SKU, or a barcode of it (UPC/FNSKU). Resolve to the
+// SkuVault SKU and check it belongs to THIS client.
+async function resolveClientSku(clientId, raw) {
+  const code = String(raw || "").trim();
+  if (!code) return { ok: false, reason: "sin SKU" };
+  const enc = encodeURIComponent(code);
+  const own = await sbSelect("wh_sku_clients", `?sku=eq.${enc}&client_id=eq.${clientId}&select=sku&limit=1`);
+  if (own.length) return { ok: true, sku: own[0].sku };
+  const mapped = await sbSelect("wh_fnsku_map", `?code=eq.${enc}&select=sku&limit=1`);
+  if (mapped.length) {
+    const own2 = await sbSelect("wh_sku_clients", `?sku=eq.${encodeURIComponent(mapped[0].sku)}&client_id=eq.${clientId}&select=sku&limit=1`);
+    if (own2.length) return { ok: true, sku: own2[0].sku, from_code: code };
+  }
+  return { ok: false, reason: `El SKU ${code} no está registrado para este cliente en SkuVault` };
+}
+
+async function processStockMessage(msg, body, parsed, cfg, labelIdProcessed) {
+  const att = findPdfAttachment(msg.payload, cfg.attachment_pattern || ".*\\.pdf$");
+
+  let orderFromFilename = false;
+  if (!parsed.order_id && att?.filename) {
+    const fromFile = orderIdFromFilename(att.filename, null, cfg.outbound_filename_pattern);
+    if (fromFile) { parsed.order_id = fromFile; orderFromFilename = true; }
+  }
+  if (!parsed.order_id) {
+    console.warn(`[${cfg.client_code}] msg ${msg.id}: stock order without Order ID, skipping`);
+    return { status: "skipped", reason: "no_order_id" };
+  }
+  if (!parsed.sku) {
+    console.warn(`[${cfg.client_code}] msg ${msg.id}: stock order ${parsed.order_id} without SKU, skipping`);
+    return { status: "skipped", reason: "no_sku", order_id: parsed.order_id };
+  }
+
+  const key = stockKey(parsed.order_id);
+  const qty = Number.isInteger(parsed.qty) && parsed.qty > 0 ? parsed.qty : 1;
+
+  const existing = await sbSelect("dropshipments",
+    `?client_id=eq.${cfg.client_id}&tracking_number=eq.${encodeURIComponent(key)}&select=id,status,order_id&limit=1`);
+  if (existing.length) {
+    await gmailAddLabel(msg.id, labelIdProcessed);
+    return {
+      status: existing[0].status === "cancelled" ? "already_ingested_voided" : "already_ingested",
+      id: existing[0].id,
+      order_id: existing[0].order_id
+    };
+  }
+
+  // SKU ownership + free stock. A problem never drops the email: the row is
+  // created as an exception so it shows up in the app with the reason.
+  let problem = null;
+  let sku = String(parsed.sku).trim();
+  let stock = null;
+  const own = await resolveClientSku(cfg.client_id, sku);
+  if (!own.ok) {
+    problem = own.reason;
+  } else {
+    sku = own.sku;
+    stock = await freeStock(cfg.client_id, sku);
+    if (stock.free < qty) {
+      problem = `Sin stock suficiente: la orden pide ${qty} de ${sku}, disponibles ${Math.max(0, stock.free)} ` +
+                `(en SkuVault ${stock.on_hand}, comprometidas ${stock.held}` +
+                `${stock.shipped_not_mirrored ? `, despachadas sin reflejar ${stock.shipped_not_mirrored}` : ""}). ` +
+                `Cuando llegue stock: Resolve → Pick.`;
+    }
+  }
+
+  // Label: same extraction as the casillero path.
+  let labelPath = null, labelFilename = null, outboundTracking = null, pdfHint = null, outboundCarrierFromLabel = null;
+  if (att) {
+    const bytes = await gmailGetAttachment(msg.id, att.attachmentId);
+    const safeOrder = String(parsed.order_id).replace(/[^A-Za-z0-9._-]/g, "_");
+    labelPath = `${cfg.client_code}/${key.replace(/[^A-Za-z0-9._-]/g, "_")}__${safeOrder}.pdf`;
+    labelFilename = att.filename;
+    const filenameId = extractOutboundFromFilename(labelFilename, cfg.outbound_filename_pattern);
+    const pdfResult = await extractBarcodeFromPDF(bytes, filenameId, cfg.outbound_pdf_pattern);
+    outboundCarrierFromLabel = pdfResult?.carrier || null;
+    if (pdfResult?.barcode) outboundTracking = pdfResult.barcode;
+    else if (filenameId) outboundTracking = filenameId;
+    else pdfHint = pdfResult?.hint || null;
+    await sbStorageUpload(labelPath, bytes, att.mimeType || "application/pdf");
+  } else {
+    problem = problem || "El correo no trae la etiqueta PDF";
+  }
+
+  const newRow = {
+    client_id:         cfg.client_id,
+    tracking_number:   key,
+    order_id:          parsed.order_id,
+    carrier:           null,
+    content:           parsed.content || `${sku} ×${qty}`,
+    qty_boxes:         1,
+    notes:             cfg.default_notes,
+    label_url:         labelPath,
+    label_filename:    labelFilename,
+    outbound_carrier:  outboundCarrierFromLabel || cfg.outbound_carrier,
+    outbound_platform: cfg.outbound_platform,
+    outbound_tracking: outboundTracking,
+    email_message_id:  msg.id,
+    email_received_at: new Date(parseInt(msg.internalDate, 10)).toISOString(),
+    is_stock:          true,
+    sku,
+    qty,
+    status:            problem ? "exception" : "pending",
+    exception_reason:  problem
+  };
+
+  let inserted, conflict = null;
+  try {
+    [inserted] = await sbInsert("dropshipments", newRow);
+  } catch (e) {
+    if (!isOutboundConflict(e)) throw e;
+    const owner = await findOutboundOwner(outboundTracking);
+    conflict = { outbound: outboundTracking, owner: owner?.tracking_number || null };
+    [inserted] = await sbInsert("dropshipments", {
+      ...newRow,
+      outbound_tracking: null,
+      status: "exception",
+      exception_reason: [problem, outboundConflictReason(outboundTracking, owner)].filter(Boolean).join(" · ")
+    });
+  }
+
+  await gmailAddLabel(msg.id, labelIdProcessed);
+  console.log(`[${cfg.client_code}] stock order ${parsed.order_id}: ${sku} ×${qty} → ${inserted.status}${problem ? ` (${problem})` : ""}`);
+  return {
+    status: conflict ? "inserted_stock_outbound_conflict" : (problem ? "inserted_stock_exception" : "inserted_stock"),
+    id: inserted.id,
+    order_id: parsed.order_id,
+    sku, qty,
+    free_before: stock ? stock.free : null,
+    outbound_tracking: conflict ? null : outboundTracking,
+    ...(problem ? { problem } : {}),
+    ...(orderFromFilename ? { order_id_source: "label_filename" } : {}),
+    ...(conflict ? { outbound_conflict: conflict } : {}),
+    ...(pdfHint ? { pdf_hint: pdfHint } : {})
+  };
+}
+
 // ─── Core: process one message for one client ────────────────────────────────
 async function processMessage(msgSummary, cfg, labelIdProcessed) {
   const msg = await gmailGetMessage(msgSummary.id);
   const body = extractBody(msg.payload);
   const parsed = applyParsingRules(body, cfg.parsing_rules);
+
+  // Day 10: stock clients have their own path; the casillero path below is untouched.
+  if (cfg.fulfillment_source === "stock") {
+    return processStockMessage(msg, body, parsed, cfg, labelIdProcessed);
+  }
 
   if (!parsed.tracking_number) {
     console.warn(`[${cfg.client_code}] msg ${msg.id}: no tracking_number extracted, skipping`);
