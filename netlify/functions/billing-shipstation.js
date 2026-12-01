@@ -63,6 +63,18 @@
 // If the billing_scope column does not exist yet, every row reads as 'full'
 // (identical to the previous behavior).
 //
+// Order-number list from a ShipStation CSV (2026-12-01):
+// Mode 0 (`orders`): the caller sends the exact ShipStation order numbers to
+// bill — taken from a ShipStation Shipments CSV export — as a pipe-separated
+// `orders` query param or as {orders:[...]} in a POST body. Used when a
+// client's orders were shipped without Custom Field 1 (The SalesStart
+// Official, Nov 2026) so Mode 2 finds nothing. The function matches the
+// period's shipments by orderNumber (voided labels ignored), so carrier cost
+// and weight still come from ShipStation — never from the CSV. Orders already
+// in billed_orders under ANOTHER client are left out and reported in
+// `billedOtherClient`; order numbers with no shipment in the period are
+// reported in `notFound`. Response shape is otherwise the same as Mode 1.
+//
 // WHY client-side filter on orders (not shipments):
 // - ShipStation /orders?customField1= API filter does NOT work
 // - shipments.advancedOptions.customField1 is captured at label-creation time
@@ -160,6 +172,28 @@ async function getBilledOrders(clientId) {
   }
 }
 
+// Order ids already billed under a client OTHER than clientId (Mode 0 guard).
+// Returns Map<order_id, client_code>. Never blocks billing on error.
+async function getBilledOtherClients(orderIds, clientId) {
+  const out = new Map();
+  const ids = [...new Set(orderIds.map(String).filter(x => /^\d+$/.test(x)))];
+  if (!ids.length || !SUPABASE_URL || !SUPABASE_KEY) return out;
+  const headers = { 'apikey': SUPABASE_KEY, 'Authorization': `Bearer ${SUPABASE_KEY}` };
+  try {
+    for (let i = 0; i < ids.length; i += 200) {
+      const chunk = ids.slice(i, i + 200);
+      let url = `${SUPABASE_URL}/rest/v1/billed_orders?select=order_id,client_code,client_id&order_id=in.(${chunk.join(',')})`;
+      if (clientId) url += `&client_id=neq.${clientId}`;
+      const r = await fetch(url, { headers });
+      if (!r.ok) { console.warn(`billed_orders (other clients) fetch failed: ${r.status}`); return out; }
+      (await r.json()).forEach(x => out.set(String(x.order_id), x.client_code || x.client_id || '?'));
+    }
+  } catch (err) {
+    console.warn(`billed_orders (other clients) error: ${err.message}`);
+  }
+  return out;
+}
+
 // Split a list of shipments into the pieces billing needs.
 function splitPending(shipments, billedMap) {
   const withFlags = shipments.map(s => {
@@ -213,8 +247,22 @@ exports.handler = async (event) => {
       .filter(Boolean)
   )].slice(0, 20);
 
+  // Mode 0 order numbers: query `orders` (pipe-separated) and/or POST {orders:[]}
+  let bodyOrders = [];
+  if (event.httpMethod === 'POST' && event.body) {
+    try {
+      const b = JSON.parse(event.body);
+      if (Array.isArray(b.orders)) bodyOrders = b.orders;
+    } catch (_) { /* ignore bad body */ }
+  }
+  const orderNums = [...new Set(
+    [...String(p.orders || '').split('|'), ...bodyOrders]
+      .map(x => String(x == null ? '' : x).trim())
+      .filter(Boolean)
+  )].slice(0, 2000);
+
   if (!start || !end)                  return { statusCode: 400, headers: h, body: JSON.stringify({ error: 'start and end required' }) };
-  if (!storePatterns.length && !cf1)   return { statusCode: 400, headers: h, body: JSON.stringify({ error: 'store or cf1 required' }) };
+  if (!storePatterns.length && !cf1 && !orderNums.length) return { statusCode: 400, headers: h, body: JSON.stringify({ error: 'store, cf1 or orders required' }) };
 
   try {
     // Fetch shipments + stores list + billed orders set in parallel
@@ -238,6 +286,55 @@ exports.handler = async (event) => {
     }));
 
     const allStoreNames = [...new Set(enriched.map(s => s._store).filter(Boolean))].sort();
+
+    // ══ MODE 0: explicit order numbers (ShipStation CSV) ═══════════════════
+    if (orderNums.length) {
+      const key     = v => String(v == null ? '' : v).trim().toLowerCase();
+      const want    = new Set(orderNums.map(key));
+      const matched = enriched.filter(s => !s.voided && want.has(key(s.orderNumber)));
+      const found   = new Set(matched.map(s => key(s.orderNumber)));
+      const notFound = orderNums.filter(n => !found.has(key(n)));
+
+      const other    = await getBilledOtherClients(matched.map(s => s.orderId), clientId);
+      const eligible = matched.filter(s => !other.has(String(s.orderId)));
+      const billedOtherClient = matched
+        .filter(s => other.has(String(s.orderId)))
+        .map(s => ({ order_number: s.orderNumber || '', order_id: String(s.orderId), client: other.get(String(s.orderId)) }));
+
+      const sp    = splitPending(eligible, billedMap);
+      const tiers = tallyTiers(sp.ppPending);
+
+      return {
+        statusCode: 200,
+        headers: h,
+        body: JSON.stringify({
+          mode:            'orders',
+          ordersRequested: orderNums.length,
+          ordersMatched:   found.size,
+          notFound,
+          billedOtherClient,
+          count:       sp.labelPending.length,
+          ppCount:     sp.ppPending.length,
+          totalCount:  enriched.length,
+          carrierCost: round(sp.labelPending.reduce((sum, x) => sum + (x.shipmentCost || 0), 0)),
+          storeNames:  allStoreNames,
+          ppSmall:     tiers.ppSmall,
+          ppStandard:  tiers.ppStandard,
+          ppOversized: tiers.ppOversized,
+          ppPendingFromMidMonth: sp.labelsOnly.length,
+          orderIds: sp.pending.map(x => orderIdEntry(x, true)),
+          billed: {
+            count:       sp.fullyBilled.length,
+            carrierCost: round(sp.fullyBilled.reduce((sum, x) => sum + (x.shipmentCost || 0), 0)),
+          },
+          labelOnlyBilled: {
+            count:       sp.labelsOnly.length,
+            carrierCost: round(sp.labelsOnly.reduce((sum, x) => sum + (x.shipmentCost || 0), 0)),
+          },
+          shipmentsTruncated: shipRes.truncated,
+        })
+      };
+    }
 
     // ══ MODE 1: Store filter ═══════════════════════════════════════════════
     if (storePatterns.length) {

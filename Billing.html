@@ -197,6 +197,12 @@ button:active{transform:scale(.97)}
           <span id="loadSpinWrap"></span>
           &#128200; Load Data from ShipStation
         </button>
+        <button class="bs" onclick="g('ssCsvInput').click()"
+                title="For orders shipped without Custom Field 1: export the client's shipments from ShipStation (Shipments → Export CSV) and load it here. Only the Order # column is used; cost and weight are read from ShipStation.">
+          &#128196; Load from ShipStation CSV
+        </button>
+        <input id="ssCsvInput" type="file" accept=".csv,text/csv" style="display:none" onchange="onSsCsvPicked(this)"/>
+        <span id="ssCsvBadge" style="display:none;align-items:center;gap:6px;font-size:12px;font-weight:600;color:#065F46;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:6px;padding:6px 10px"></span>
         <button class="bs" onclick="resetAll()">&#10005; Reset</button>
       </div>
     </div>
@@ -442,6 +448,8 @@ let _client  = null; // current client object
 let _lines   = [];   // billing line items
 let _ssCarrierCost = 0;
 let _invoicedMarkable = false; // Day 4: true after PDF/CSV is generated, enables Mark-as-Invoiced button
+let _csvOrders = null;          // 2026-12-01: order numbers from a ShipStation CSV (overrides store/CF1 lookup)
+let _csvFile   = '';
 let _capturedSSOrders = [];    // Sprint 1: ShipStation orderIds captured in loadBilling, sent to billed_orders on Mark Invoiced
 let _capturedReturnIds = [];   // Returns: return_labels ids captured in loadBilling, marked billed on Mark Invoiced
 
@@ -653,6 +661,7 @@ function onClientChange() {
     return;
   }
   _client = normalizeClient(found);
+  clearCsvOrders(true);
 
   resetUI();
 
@@ -905,7 +914,45 @@ async function loadBilling() {
   let labelOnlyInfo = null;   // { count, carrierCost } of those orders
 
   // ── Step 1: ShipStation ───────────────────────────────────────────────────
-  if (bsrc === 'portal') {
+  if (_csvOrders && _csvOrders.length) {
+    // 2026-12-01: explicit order list from a ShipStation CSV export
+    try {
+      const res = await fetch(SS_API + `?start=${start}&end=${end}&client_id=${encodeURIComponent(_client.id || '')}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ orders: _csvOrders }),
+      });
+      const d = await res.json();
+      if (!res.ok) throw new Error(d.error || `HTTP ${res.status}`);
+      if (d.mode !== 'orders') throw new Error('billing-shipstation is not deployed with CSV support yet');
+
+      ordersCount   = d.count || 0;
+      ppSmall       = d.ppSmall || 0;
+      ppStandard    = d.ppStandard || 0;
+      ppOversized   = d.ppOversized || 0;
+      carrierCost   = d.carrierCost || 0;
+      ppPendingMid  = d.ppPendingFromMidMonth || 0;
+      labelOnlyInfo = d.labelOnlyBilled || null;
+      // billed_orders.source only accepts shipstation_pp / shipstation_cf1
+      _capturedSSOrders = (d.orderIds || []).map(o => ({...o, source: 'shipstation_cf1'}));
+
+      const notes = [];
+      if (d.billed && d.billed.count > 0) notes.push(`${d.billed.count} ya facturado(s)`);
+      if ((d.notFound || []).length) {
+        notes.push(`${d.notFound.length} sin envío en el período: ${d.notFound.slice(0, 15).join(', ')}${d.notFound.length > 15 ? '…' : ''}`);
+      }
+      if ((d.billedOtherClient || []).length) {
+        notes.push(`${d.billedOtherClient.length} ya facturada(s) a OTRO cliente (excluidas): ` +
+          d.billedOtherClient.slice(0, 10).map(x => `${x.order_number} → ${x.client}`).join(', '));
+      }
+      const extra = notes.length ? `<br><span style="color:#92400e">⚠️ ${notes.join(' · ')}</span>` : '';
+      ssStatus = `✅ ShipStation CSV (${_csvFile}): <b>${d.ordersMatched}/${d.ordersRequested}</b> órdenes encontradas · ` +
+                 `<b>${ordersCount}</b> por facturar · Carrier: <b>${fc(carrierCost)}</b>${extra}`;
+    } catch (e) {
+      ssStatus = `⚠️ ShipStation (CSV) error: ${e.message}`;
+    }
+
+  } else if (bsrc === 'portal') {
     ssStatus = `ℹ️ Portal-only client — ShipStation: N/A`;
     g('shippingMarkupRow').style.display = 'none';
 
@@ -2143,7 +2190,65 @@ async function sendDraft() {
   }
 }
 
+// ─── SHIPSTATION CSV (2026-12-01) ─────────────────────────────────────────────
+// Minimal RFC-4180 parser: quoted fields, "" escapes, CRLF.
+function parseCsvText(text) {
+  const rows = []; let row = [], f = '', q = false;
+  text = String(text || '').replace(/^\uFEFF/, '');
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) {
+      if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; }
+      else f += c;
+    } else if (c === '"') q = true;
+    else if (c === ',') { row.push(f); f = ''; }
+    else if (c === '\n' || c === '\r') {
+      if (c === '\r' && text[i + 1] === '\n') i++;
+      row.push(f); f = '';
+      if (row.some(v => v.trim() !== '')) rows.push(row);
+      row = [];
+    } else f += c;
+  }
+  row.push(f);
+  if (row.some(v => v.trim() !== '')) rows.push(row);
+  return rows;
+}
+
+function onSsCsvPicked(input) {
+  const file = input.files && input.files[0];
+  input.value = '';
+  if (!file) return;
+  if (!_client) { alert('Select a client first'); return; }
+  const reader = new FileReader();
+  reader.onload = () => {
+    const rows = parseCsvText(reader.result);
+    if (rows.length < 2) { alert('The CSV has no data rows.'); return; }
+    const head = rows[0].map(x => x.trim().toLowerCase());
+    const col  = head.findIndex(x => ['order #', 'order number', 'order#', 'ordernumber', 'order no'].includes(x));
+    if (col < 0) { alert('No "Order #" column found. Export it from ShipStation → Shipments → Export.'); return; }
+    const nums = [...new Set(rows.slice(1).map(r => (r[col] || '').trim()).filter(Boolean))];
+    if (!nums.length) { alert('No order numbers found in the "Order #" column.'); return; }
+    _csvOrders = nums;
+    _csvFile   = file.name;
+    const b = g('ssCsvBadge');
+    b.style.display = 'inline-flex';
+    b.innerHTML = `&#128196; CSV: <b>${nums.length}</b> órdenes · ${file.name.replace(/</g, '&lt;')} ` +
+      `<a href="#" onclick="clearCsvOrders();return false" style="color:#b91c1c;text-decoration:none;font-weight:800" title="Quitar CSV y volver a Store/CF1">&#10005;</a>`;
+    loadBilling();
+  };
+  reader.readAsText(file);
+}
+
+function clearCsvOrders(silent) {
+  _csvOrders = null;
+  _csvFile   = '';
+  const b = g('ssCsvBadge');
+  if (b) { b.style.display = 'none'; b.innerHTML = ''; }
+  if (!silent) setStatus('CSV removed — "Load Data" will use the client\'s Store / Custom Field 1 again.', 'info');
+}
+
 function resetAll() {
+  clearCsvOrders(true);
   g('selClient').value = '';
   g('invNum').value    = '';
   g('invNumBadge').innerHTML = '';
