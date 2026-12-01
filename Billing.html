@@ -437,6 +437,7 @@ const API_KEY_TO_LINE_KEY = {
 // ─── STATE ────────────────────────────────────────────────────────────────────
 let _clients = [];   // all clients from API
 let _rates   = {};   // rate card from API (legacy-key format, populated by mapApiRatesToLegacy)
+let _rateOverrides = {};  // fr_clients.rate_overrides (JSONB), e.g. ds_consol_tiers — 2026-11-30
 let _client  = null; // current client object
 let _lines   = [];   // billing line items
 let _ssCarrierCost = 0;
@@ -662,6 +663,7 @@ function onClientChange() {
   // Pass displayName (matches fr_client_rates.client_name) to RATES_API.
   // The API may also receive a name from fr_clients lookup matching the table.
   _rates = {};
+  _rateOverrides = {};
   fetch(`${RATES_API}?client=${encodeURIComponent(_client.displayName)}`)
     .then(r => r.ok ? r.json() : null)
     .then(data => {
@@ -670,6 +672,7 @@ function onClientChange() {
         //    Convert {QC_HOUR:{rate:45,...}} to {qc:45} so getBillingLines works.
         _rates = mapApiRatesToLegacy(data.rates);
       }
+      _rateOverrides = (data && data.overrides) || {};
       const src = data?.has_custom_rates ? 'Custom rate card' : 'Default rates';
       const cad = (_client.billingCadence || 'monthly').toLowerCase();
       const cadLbl = cad === 'weekly' ? '🔄 Weekly' : '📅 Monthly';
@@ -1181,7 +1184,28 @@ async function loadBilling() {
     if (l.id === 'pick_pack_ov')       { l.qty = ppOversized; l.auto = true; }
     if (l.id === 'inbound_carton')     l.qty = inboundCount;
     if (l.id === 'return_proc')        l.qty = rmaCount;
-    if (l.id === 'drop_shipment')      l.qty = dropCount;
+    if (l.id === 'drop_shipment') {
+      l.qty = dropCount;
+      // 2026-11-30 — volume ladder for Casillero (Shop World Adenda No. 1, cl. 2.2):
+      // the tier reached by the month's TOTAL outbound orders applies to every
+      // order of the month. Configured per client in fr_clients.rate_overrides:
+      //   {"ds_consol_tiers":[{"min":1,"rate":9},{"min":50,"rate":8.5},{"min":100,"rate":8}]}
+      // Only on the full (month-end) invoice; a mid-month labels-only run never
+      // sees the whole month, so it keeps the base rate.
+      const tiers = Array.isArray(_rateOverrides.ds_consol_tiers) ? _rateOverrides.ds_consol_tiers : null;
+      if (tiers && tiers.length && !isLabelsOnly()) {
+        const sorted = tiers
+          .map(t => ({ min: Number(t.min), rate: Number(t.rate) }))
+          .filter(t => Number.isFinite(t.min) && Number.isFinite(t.rate) && t.rate > 0)
+          .sort((a, b) => a.min - b.min);
+        const hit = sorted.filter(t => dropCount >= t.min).pop();
+        if (hit) {
+          l.rate = hit.rate;
+          const ladder = sorted.map(t => `${t.min}+ = $${t.rate.toFixed(2)}`).join(' · ');
+          l.tip = `Volume ladder (${ladder}) — ${dropCount} orders this period → $${hit.rate.toFixed(2)} on all orders`;
+        }
+      }
+    }
     if (l.id === 'ds_intake')          l.qty = inboundDropshipCount;
     if (l.id === 'outbound_carton')    { l.qty = outboundCount; l.auto = outboundCount > 0; }
     if (l.id === 'wms')                l.qty = (_client.wmsIntegration || _client.wms_integration) && l.rate > 0 ? 1 : 0;
