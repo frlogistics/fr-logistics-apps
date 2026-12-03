@@ -30,7 +30,7 @@ import {
   buildPolicyNotes, buildFaqText, SYSTEM_PROMPT, buildUserMessage, buildTranscript,
   parseModelJson, normalizeDecision, guardDecision, renderDraftHtml, renderDraftText,
   replySubject, buildReplyRecipients, buildMime, b64urlEncode, referencesFor,
-  similarity, costFor, truncate,
+  similarity, costFor, truncate, senderRelationship,
 } from "./_mail-helpers/wh-mail-lib.js";
 
 export const config = { background: true };
@@ -351,9 +351,10 @@ async function processThread({ threadId, latestId, mode, cfg, ref, run }) {
   const lang = guessLang(latestText);
   const lk = await lookups(client, allText);
 
+  const senderEmail = (parseAddressList(h.from)[0] || {}).email || "";
   const userMsg = buildUserMessage({
     now: miamiClock().label,
-    client, matchedBy: matched_by, lookups: lk,
+    client, matchedBy: matched_by, senderRel: senderRelationship(senderEmail, client), lookups: lk,
     policies: buildPolicyNotes(ref.blocks, lang),
     faq: buildFaqText(ref.faqs, lang),
     transcript: buildTranscript(msgs, SELF),
