@@ -425,6 +425,7 @@ const API_KEY_TO_LINE_KEY = {
   'B2B_RETAIL':    'retail_dist',
   // Technology
   'TEC_WMS':       'wms',
+  'TEC_PORTAL_PREM': 'tec_portal_prem',
   'TEC_INTEG':     'marketplace',
   'TEC_SETUP':     'setup_fee',
   'TEC_AMZ_PLAN':  'amz_shipment_plan',
@@ -780,6 +781,10 @@ function getClientRates(client) {
 function getBillingLines(client) {
   const r = getClientRates(client);
   const wmsEnabled = client?.wmsIntegration || client?.wms_integration || false;
+  // Client Portal & fulfillment account fee: opt-in per client (fr_clients.portal_fee).
+  // Never inferred from the rate — tec_portal_prem falls back to DEFAULT ($49.99)
+  // for every client without an override.
+  const portalFeeEnabled = client?.portal_fee === true || client?.portalFee === true;
   return [
     // ─── INBOUND / RECEIVING ────────────────────────────────────────────────
     {cat:'Inbound / Receiving', id:'inbound_carton', name:'Inbound — Cartons / Boxes', sku:'INB_CARTON', unit:'cartons', rate:r.inbound_carton||0, qty:0, auto:true,  tip:'Auto from Inbound/Outbound portal'},
@@ -871,6 +876,7 @@ function getBillingLines(client) {
 
     // ─── TECHNOLOGY ─────────────────────────────────────────────────────────
     {cat:'Technology', id:'wms',               name:'WMS / Automated Fee',          sku:'TEC_WMS',      unit:'month',    rate:r.wms||0,               qty:wmsEnabled && (r.wms||0)>0 ? 1 : 0, auto:true, tip:wmsEnabled ? 'Monthly WMS fee — ShipStation integration active' : 'WMS not applicable — no direct ShipStation integration for this client'},
+    {cat:'Technology', id:'tec_portal_prem',   name:'Client Portal & Fulfillment Account', sku:'TEC_PORTAL_PREM', unit:'month', rate:r.tec_portal_prem||0, qty:portalFeeEnabled && (r.tec_portal_prem||0)>0 ? 1 : 0, auto:true, optional:true, tip:portalFeeEnabled ? 'Monthly Client Portal & fulfillment account fee — counts toward the MMB, not added on top' : 'Client not on the Client Portal fulfillment plan (fr_clients.portal_fee is off)'},
     {cat:'Technology', id:'marketplace',       name:'Marketplace Integration',      sku:'TEC_INTEG',    unit:'one-time', rate:r.marketplace||0,       qty:0, auto:false, tip:'One-time marketplace setup fee', optional:true},
     {cat:'Technology', id:'setup_fee',         name:'Account Setup / Onboarding',   sku:'TEC_SETUP',    unit:'one-time', rate:r.setup_fee||0,         qty:0, auto:false, tip:'One-time account onboarding fee', optional:true},
     {cat:'Technology', id:'amz_shipment_plan', name:'Amazon Shipment Plan Creation', sku:'TEC_AMZ_PLAN', unit:'plans',    rate:r.amz_shipment_plan||0, qty:0, auto:false, tip:'Per shipment plan created in Seller Central', optional:true},
@@ -1826,6 +1832,7 @@ function genCSV() {
     'B2B_RETAIL':       'B2B & Wholesale Fulfillment:Retail Distribution',
     // Technology
     'TEC_WMS':          'eCommerce Technology:Automated WMS',
+    'TEC_PORTAL_PREM':  'eCommerce Technology:Client Portal',
     'TEC_INTEG':        'eCommerce Technology:Marketplace Integration',
     'TEC_SETUP':        'eCommerce Technology:Onboarding Fee',
     'TEC_AMZ_PLAN':     'Prep Services:Prep Services Amazon Shipment Plan Creation',
@@ -1913,6 +1920,12 @@ async function markAsInvoiced() {
     (_client.clientCode || _client.client_code ||
      (_client.displayName || _client.name || '').split(/\s+/)[0].slice(0, 3).toUpperCase() || 'UNK');
 
+  // Record the floor only when it actually lifted the invoice; a month that
+  // cleared the minimum on its own stores 0, same as before.
+  const mmbFloor    = isLabelsOnly() ? 0 : (+(_client?.mmb) || 0);
+  const subtotalNow = +g('totSubtotal').textContent.replace(/[^0-9.]/g, '') || 0;
+  const mmbApplied  = (mmbFloor > 0 && subtotalNow < mmbFloor) ? mmbFloor : 0;
+
   const packageCount = _lines.reduce((s, l) => s + (+l.qty || 0), 0);
   const lineItems    = _lines
     .filter(l => +l.qty > 0)
@@ -1978,6 +1991,7 @@ async function markAsInvoiced() {
         period_start:       start,
         period_end:         end,
         total_usd:          total,
+        mmb_amount:         mmbApplied,
         package_count:      packageCount,
         line_items:         lineItems,
         operator:           (window._operator || ''),

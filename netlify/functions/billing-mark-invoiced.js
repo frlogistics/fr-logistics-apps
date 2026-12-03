@@ -174,6 +174,12 @@ exports.handler = async (event) => {
   const periodStart       = (body.period_start || '').trim();
   const periodEnd         = (body.period_end || '').trim();
   const totalUsd          = Number(body.total_usd);
+  // Minimum Monthly Billing actually applied to this invoice, or 0 when the
+  // month's actual services already cleared the floor. The floor itself is
+  // applied in the UI (total = max(subtotal, mmb)); this only records it, so
+  // a client asking why a quiet month was billed at the minimum can be shown
+  // the subtotal and the floor side by side.
+  const mmbAmount         = Number(body.mmb_amount || 0) || 0;
   const packageCount      = Number(body.package_count || 0);
   const lineItems         = body.line_items || null;
   const operator          = (body.operator || '').trim() || null;
@@ -252,6 +258,7 @@ exports.handler = async (event) => {
       period_start:    periodStart,
       period_end:      periodEnd,
       total_usd:       totalUsd,
+      mmb_amount:      mmbAmount,
       package_count:   packageCount,
       line_items_json: lineItems,
       generated_by:    operator,
