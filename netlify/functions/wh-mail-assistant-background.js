@@ -70,6 +70,10 @@ async function sbPatch(table, filter, row) {
   const r = await fetch(`${SUPABASE_URL}/rest/v1/${table}?${filter}`, { method: "PATCH", headers: { ...SB(), Prefer: "return=minimal" }, body: JSON.stringify(row) });
   if (!r.ok) throw new Error(`sbPatch ${table}: ${r.status} ${truncate(await r.text(), 300)}`);
 }
+async function sbDelete(table, filter) {
+  const r = await fetch(`${SUPABASE_URL}/rest/v1/${table}?${filter}`, { method: "DELETE", headers: { ...SB(), Prefer: "return=minimal" } });
+  if (!r.ok) throw new Error(`sbDelete ${table}: ${r.status} ${truncate(await r.text(), 300)}`);
+}
 async function sbRpc(fn, args = {}) {
   const r = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${fn}`, { method: "POST", headers: SB(), body: JSON.stringify(args) });
   if (!r.ok) throw new Error(`rpc ${fn}: ${r.status} ${truncate(await r.text(), 300)}`);
@@ -153,14 +157,28 @@ async function askClaude(model, userMsg) {
       signal: ctl.signal,
     });
     const raw = await r.text();
-    if (!r.ok) throw new Error(`claude HTTP ${r.status}: ${truncate(raw, 300)}`);
+    if (!r.ok) {
+      const err = new Error(`claude HTTP ${r.status}: ${truncate(raw, 300)}`);
+      err.status = r.status;
+      // Account-level or transient failures (no credit, bad key, rate limit,
+      // outage) are not the email's fault: the run stops without spending the
+      // message's retries, and the next run tries again.
+      err.apiDown = [401, 403, 429].includes(r.status) || r.status >= 500
+        || (r.status === 400 && /credit balance|billing|quota/i.test(raw));
+      throw err;
+    }
     const body = JSON.parse(raw);
     const text = (body.content || []).filter(c => c.type === "text").map(c => c.text).join("\n").trim();
     const inTok = body.usage?.input_tokens || 0;
     const outTok = body.usage?.output_tokens || 0;
     return { text, inTok, outTok, cost: costFor(model, inTok, outTok) };
   } catch (e) {
-    throw new Error(e.name === "AbortError" ? `claude timeout ${LLM_TIMEOUT_MS}ms` : e.message);
+    if (e.name === "AbortError") {
+      const err = new Error(`claude timeout ${LLM_TIMEOUT_MS}ms`);
+      err.apiDown = true;
+      throw err;
+    }
+    throw e;
   } finally { clearTimeout(timer); }
 }
 
@@ -494,6 +512,14 @@ export default async function handler(req) {
       try {
         await processThread({ threadId, latestId, mode, cfg, ref, run });
       } catch (e) {
+        if (e.apiDown) {
+          // Release the message untouched so it is processed fresh next run.
+          try { await sbDelete("wh_mail_drafts", `gmail_message_id=eq.${encodeURIComponent(latestId)}&action=eq.processing`); }
+          catch (d) { console.error(`[wma] release ${latestId}:`, d.message); }
+          run.error = truncate(`API de Claude no disponible; corrida detenida sin gastar reintentos. ${e.message}`, 1000);
+          console.error(`[wma] ${runId} Claude API unavailable — stopping run:`, e.message);
+          break;
+        }
         run.errors++;
         console.error(`[wma] ${runId} thread ${threadId}:`, e.message);
         await patchRow(latestId, { ...rowMeta(meta), action: "error", error: truncate(e.message, 1000) });
