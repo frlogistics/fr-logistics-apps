@@ -47,7 +47,8 @@ const INTERNAL_SECRET = process.env.WHATSAPP_WEBHOOK_SECRET || "";
 const GMAIL_BASE = "https://gmail.googleapis.com/gmail/v1/users/me";
 const API_URL = "https://api.anthropic.com/v1/messages";
 const ANTHROPIC_VERSION = "2023-06-01";
-const MAX_TOKENS_OUT = 1800;
+const MAX_TOKENS_OUT = 3000;
+const JSON_RETRY_MSG = "Your previous answer was not one valid JSON object. Reply again with ONLY the JSON object described in OUTPUT, with no text before or after it.";
 const LLM_TIMEOUT_MS = 60000;
 const TIME_BUDGET_MS = 12 * 60 * 1000;
 const MAX_THREADS = 40;
@@ -146,14 +147,14 @@ async function recordSpend(cost) {
   if (!cost || cost <= 0) return;
   try { await sbRpc("fn_record_llm_spend", { p_cost: cost }); } catch (e) { console.error("[wma] record spend:", e.message); }
 }
-async function askClaude(model, userMsg) {
+async function askClaude(model, messages) {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), LLM_TIMEOUT_MS);
   try {
     const r = await fetch(API_URL, {
       method: "POST",
       headers: { "x-api-key": ANTHROPIC_KEY, "anthropic-version": ANTHROPIC_VERSION, "content-type": "application/json" },
-      body: JSON.stringify({ model, max_tokens: MAX_TOKENS_OUT, system: SYSTEM_PROMPT, messages: [{ role: "user", content: userMsg }] }),
+      body: JSON.stringify({ model, max_tokens: MAX_TOKENS_OUT, system: SYSTEM_PROMPT, messages }),
       signal: ctl.signal,
     });
     const raw = await r.text();
@@ -171,7 +172,7 @@ async function askClaude(model, userMsg) {
     const text = (body.content || []).filter(c => c.type === "text").map(c => c.text).join("\n").trim();
     const inTok = body.usage?.input_tokens || 0;
     const outTok = body.usage?.output_tokens || 0;
-    return { text, inTok, outTok, cost: costFor(model, inTok, outTok) };
+    return { text, inTok, outTok, stop: body.stop_reason || null, cost: costFor(model, inTok, outTok) };
   } catch (e) {
     if (e.name === "AbortError") {
       const err = new Error(`claude timeout ${LLM_TIMEOUT_MS}ms`);
@@ -359,11 +360,27 @@ async function processThread({ threadId, latestId, mode, cfg, ref, run }) {
   });
 
   const model = cfg.model || "claude-haiku-5-5";
-  const ai = await askClaude(model, userMsg);
+  const first = [{ role: "user", content: userMsg }];
+  const ai = await askClaude(model, first);
   run.cost_usd += ai.cost;
   await recordSpend(ai.cost);
-  const decision0 = normalizeDecision(parseModelJson(ai.text), lang);
-  const { decision, guard } = guardDecision(decision0);
+  let parsed;
+  try {
+    parsed = normalizeDecision(parseModelJson(ai.text), lang);
+  } catch (e1) {
+    // One corrective turn when the answer is not a usable JSON object.
+    const again = await askClaude(model, [...first,
+      { role: "assistant", content: ai.text || "(empty answer)" },
+      { role: "user", content: JSON_RETRY_MSG }]);
+    run.cost_usd += again.cost;
+    await recordSpend(again.cost);
+    ai.inTok += again.inTok; ai.outTok += again.outTok; ai.cost += again.cost;
+    try { parsed = normalizeDecision(parseModelJson(again.text), lang); }
+    catch (e2) {
+      throw new Error(`${e2.message} (stop=${again.stop}/${ai.stop}; 1st: ${truncate(ai.text, 160)} | 2nd: ${truncate(again.text, 160)})`);
+    }
+  }
+  const { decision, guard } = guardDecision(parsed);
 
   const planned = decision.escalate ? "escalated" : decision.needs_reply ? "drafted" : "no_reply";
   const common = {
