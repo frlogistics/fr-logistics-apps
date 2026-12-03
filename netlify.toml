@@ -82,6 +82,13 @@
 [functions."delivery-guard-monitor"]
   schedule = "5 10-23 * * *"
 
+# Warehouse Mail Assistant (3-dic-2026): Claude revisa warehouse@ y deja
+# BORRADORES de respuesta para el equipo del almacén (nunca envía).
+# Cada 15 minutos; el interruptor, el modo dry_run/live y la ventana de horas y
+# días de Miami viven en wh_mail_assistant_config — la función decide si corre.
+[functions."wh-mail-assistant-cron"]
+  schedule = "*/15 * * * *"
+
 # ─── Redirects ──────────────────────────────────────────────────────────────
 
 [[redirects]]
