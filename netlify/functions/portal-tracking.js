@@ -59,6 +59,15 @@ function fmtDate(d) {
   return d.toISOString().slice(0, 10);
 }
 
+// ShipStation parses a bare date as midnight, so an end bound of "today"
+// means "today at 00:00" and silently excludes everything that happened
+// during today — exactly the orders a client is most anxious to see. Both
+// /orders (modifyDate*) and /shipments (shipDate*) take the bound this way,
+// so the window always closes on tomorrow.
+function fmtDateEnd(d) {
+  return fmtDate(new Date(d.getTime() + 24 * 60 * 60 * 1000));
+}
+
 async function sbFetch(path) {
   return fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
     headers: {
@@ -210,13 +219,13 @@ exports.handler = async (event) => {
     const now = new Date();
     const start = new Date(now.getTime() - WINDOW_DAYS * 24 * 60 * 60 * 1000);
     const startDate = fmtDate(start);
-    const endDate = fmtDate(now);
+    const endDate = fmtDateEnd(now);
 
     if (billingSource === 'portal') {
       const payload = {
         client: { id: client.id, name: displayName },
         mode: 'unsupported_portal',
-        windowDays: WINDOW_DAYS, windowStart: startDate, windowEnd: endDate,
+        windowDays: WINDOW_DAYS, windowStart: startDate, windowEnd: fmtDate(now),
         lastSync: new Date().toISOString(),
         kpis: { totalShipments: 0, carriers: 0 }, shipments: [],
       };
@@ -315,7 +324,7 @@ exports.handler = async (event) => {
     const payload = {
       client: { id: client.id, name: displayName },
       mode: billingSource,
-      windowDays: WINDOW_DAYS, windowStart: startDate, windowEnd: endDate,
+      windowDays: WINDOW_DAYS, windowStart: startDate, windowEnd: fmtDate(now),
       lastSync: new Date().toISOString(),
       kpis, shipments: rows,
     };
