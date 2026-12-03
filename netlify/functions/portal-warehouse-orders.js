@@ -281,7 +281,7 @@ exports.handler = async (event) => {
       // Resolve client names AND csv_defaults — same single round trip as
       // before, just selecting one extra column. Anywhere we need the
       // client's agreed fixed values we read csvDefaultsById[id].
-      const clientsRes = await sbFetch('fr_clients?select=id,name,csv_defaults');
+      const clientsRes = await sbFetch('fr_clients?select=id,name,company,ss_custom_field_1,csv_defaults');
       if (!clientsRes.ok) {
         const t = await clientsRes.text();
         return { statusCode: 502, headers, body: JSON.stringify({ error: 'Clients lookup failed', detail: t }) };
@@ -290,7 +290,15 @@ exports.handler = async (event) => {
       const clientById = {};
       const csvDefaultsById = {};
       clients.forEach((c) => {
-        clientById[c.id] = c.name;
+        // Billing matches ShipStation orders on fr_clients.ss_custom_field_1,
+        // so that is what has to ride in Custom Field 1 — NOT the contact's
+        // personal name. Falling back to `name` tagged orders "Ameer Hamza"
+        // while billing looked for "The SalesStart Official", which is how a
+        // month of orders went unbilled in September 2026. Same precedence as
+        // the rest of the stack: billing tag > company > contact name.
+        clientById[c.id] = (c.ss_custom_field_1 && String(c.ss_custom_field_1).trim())
+          || (c.company && String(c.company).trim())
+          || c.name;
         csvDefaultsById[c.id] = c.csv_defaults || {};
       });
 

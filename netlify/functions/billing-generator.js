@@ -75,6 +75,7 @@ const HEADERS_RESP = {
 const SERVICE_CATALOG = [
   // ── FIXED MONTHLY ────────────────────────────────────────────────────────
   { code: 'TEC_WMS',       qbo_name: 'Automated WMS',                              name: 'Automated WMS Fees',                  unit: 'month',          source: 'fixed',       fixed: true },
+  { code: 'TEC_PORTAL_PREM', qbo_name: 'Client Portal',                            name: 'Client Portal & Fulfillment Account', unit: 'month',          source: 'fixed',       fixed: true, optional: true },
   { code: 'STO_RACK',      qbo_name: 'Storage Fees Rack Position',                 name: 'Storage — Rack Position',             unit: 'rack',           source: 'fixed',       fixed: true, optional: true },
   { code: 'STO_LBIN',      qbo_name: 'Storage Fees Large Bin',                     name: 'Storage — Large Bin',                 unit: 'bin',            source: 'fixed',       fixed: true, optional: true },
   { code: 'STO_SBIN',      qbo_name: 'Storage Fees Small Bin',                     name: 'Storage — Small Bin',                 unit: 'bin',            source: 'fixed',       fixed: true, optional: true },
@@ -294,6 +295,12 @@ function buildLineItem(svc, rateCard, sources, servicesByCode, client) {
   if (svc.fixed) {
     if (svc.code === 'TEC_WMS') {
       quantity = rate > 0 ? 1 : 0;
+    } else if (svc.code === 'TEC_PORTAL_PREM') {
+      // Opt-in per client via fr_clients.portal_fee. NOT driven by the rate:
+      // tec_portal_prem falls back to the DEFAULT rate card ($49.99) for every
+      // client without an override, so keying off the rate would invoice the
+      // fee to clients who never agreed to it.
+      quantity = (client.portal_fee === true && rate > 0) ? 1 : 0;
     } else {
       quantity = 0; // Storage stays 0 until SKUVault hookup or manual entry
     }
