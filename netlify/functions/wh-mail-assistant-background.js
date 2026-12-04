@@ -51,7 +51,7 @@ const MAX_TOKENS_OUT = 3000;
 const JSON_RETRY_MSG = "Your previous answer was not one valid JSON object. Reply again with ONLY the JSON object described in OUTPUT, with no text before or after it.";
 const LLM_TIMEOUT_MS = 60000;
 const TIME_BUDGET_MS = 12 * 60 * 1000;
-const MAX_THREADS = 40;
+const MAX_THREADS = 200;
 const META_HEADERS = ["From", "To", "Cc", "Subject", "Date", "Message-ID", "References", "Reply-To",
   "List-Unsubscribe", "Auto-Submitted", "Precedence", "X-Autoreply", "X-Autorespond"];
 
@@ -485,21 +485,32 @@ export default async function handler(req) {
     let threadIds = [];
     if (body.thread_id) threadIds = [String(body.thread_id)];
     else {
-      const q = `in:inbox newer_than:${lookback}d -category:promotions -category:social -category:forums`;
-      const list = await gmail(`/threads?q=${encodeURIComponent(q)}&maxResults=${MAX_THREADS}`);
-      threadIds = (list.threads || []).map(t => t.id);
+      // Threads that only hold FR's own mail (alerts, manifests, reports) or
+      // ShipStation notices are left out, so they never crowd out client
+      // mail; a thread where a client wrote is still listed. Paginated so
+      // every thread in the window is seen (the first version stopped at 40).
+      const q = `in:inbox newer_than:${lookback}d -from:fr-logistics.net -from:shipstation.com -category:promotions -category:social -category:forums`;
+      let pageToken = null;
+      do {
+        const page = await gmail(`/threads?q=${encodeURIComponent(q)}&maxResults=100${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ""}`);
+        for (const t of page.threads || []) threadIds.push(t.id);
+        pageToken = page.nextPageToken || null;
+      } while (pageToken && threadIds.length < MAX_THREADS);
+      threadIds = threadIds.slice(0, MAX_THREADS);
     }
     run.threads_seen = threadIds.length;
 
-    // Metadata pass: latest message of each thread.
+    // Metadata pass: latest message of each thread, 8 at a time.
     const metas = [];
     const metaQs = META_HEADERS.map(x => `metadataHeaders=${encodeURIComponent(x)}`).join("&");
-    for (const id of threadIds) {
-      try {
-        const th = await gmail(`/threads/${id}?format=metadata&${metaQs}`);
-        const meta = summarizeMeta(th);
-        if (meta.latest) metas.push({ threadId: id, meta });
-      } catch (e) { console.error(`[wma] meta ${id}:`, e.message); run.errors++; }
+    for (let i = 0; i < threadIds.length; i += 8) {
+      const got = await Promise.all(threadIds.slice(i, i + 8).map(async (id) => {
+        try {
+          const meta = summarizeMeta(await gmail(`/threads/${id}?format=metadata&${metaQs}`));
+          return meta.latest ? { threadId: id, meta } : null;
+        } catch (e) { console.error(`[wma] meta ${id}:`, e.message); run.errors++; return null; }
+      }));
+      for (const g of got) if (g) metas.push(g);
     }
 
     // Which latest messages were already handled?
