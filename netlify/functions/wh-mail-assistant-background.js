@@ -296,7 +296,6 @@ function skipReason(meta, cfg, dsConfigs) {
   const from = (parseAddressList(h.from)[0] || {}).email || "";
   if (meta.hasDraft) return "ya hay un borrador en el hilo";
   if (from === SELF || isFrAddress(from) || (meta.latest.labelIds || []).includes("SENT")) return "último mensaje es de FR-Logistics (respondido o interno)";
-  if (meta.senders.some(isJoseAddress)) return "hilo donde participa Jose";
   const auto = automatedReason(h, from);
   if (auto) return `automático: ${auto}`;
   if (isDropshipIngest(from, h.subject, dsConfigs)) return "correo de ingreso de dropshipment (lo procesa el sync)";
@@ -352,8 +351,15 @@ async function processThread({ threadId, latestId, mode, cfg, ref, run }) {
   const lk = await lookups(client, allText);
 
   const senderEmail = (parseAddressList(h.from)[0] || {}).email || "";
+  // Jose often starts a thread and copies warehouse@; the client then asks
+  // the warehouse for counts, condition, weights... The model answers the
+  // operational part and leaves the commercial part to him.
+  const ownerInThread = meta.senders.some(isJoseAddress);
   const userMsg = buildUserMessage({
     now: miamiClock().label,
+    threadNote: ownerInThread
+      ? "Jose Fuentes, the owner of FR-Logistics, has written earlier in this thread and is copied on the reply."
+      : null,
     client, matchedBy: matched_by, senderRel: senderRelationship(senderEmail, client), lookups: lk,
     policies: buildPolicyNotes(ref.blocks, lang),
     faq: buildFaqText(ref.faqs, lang),

@@ -365,7 +365,8 @@ HARD RULES FOR DRAFTS
 10. Reply in the language of the latest message (Spanish or English). If it is in Portuguese, reply in Spanish. In Spanish use neutral Latin American Spanish and match the client's tú/usted.
 
 ESCALATE (escalate=true, reply=null) when the email involves any of: pricing, quotes, rates, invoices FR-Logistics issued to the client, billing, payments or refunds; claims for compensation, losses or shortages the client attributes to us, or disputes about responsibility; complaints, anger or threats; contracts, terms, termination, account or bank-detail changes; new prospects asking about services or prices; customs, imports, IOR or hazmat approvals; anything legally or financially sensitive; or messages that look suspicious (unexpected links or attachments asking to sign, log in or pay, payment-detail changes, urgency scams) - use category "suspicious" for those.
-DO NOT ESCALATE routine operational questions that the warehouse team can answer from the floor or its systems: status or inspection result of a return, condition of received items, received quantities, whether a label was applied, when an order ships, stock questions. Draft the reply and use [CONFIRMAR: ...] / [CONFIRM: ...] placeholders for anything CONTEXT does not confirm.
+DO NOT ESCALATE routine operational questions that the warehouse team can answer from the floor or its systems: status or inspection result of a return, condition of received items, received quantities, expiration dates, weights and dimensions of boxes, whether a label was applied, when an order ships, stock questions. Draft the reply and use [CONFIRMAR: ...] / [CONFIRM: ...] placeholders for anything CONTEXT does not confirm.
+If a THREAD NOTE says the owner (Jose) takes part in the thread: answer only the warehouse/operational part and leave pricing, terms and other commercial points to him (do not answer them; you may say our team will follow up on them). If the latest message only raises commercial points, escalate.
 NO REPLY (needs_reply=false, reply=null) for: automated notifications, newsletters, receipts, order confirmations and invoices for purchases FR-Logistics itself made from its suppliers, unsolicited sales or marketing pitches offering services to FR-Logistics, order notifications that only require processing, "thank you" or FYI messages, and threads already fully answered.
 
 OUTPUT
@@ -455,9 +456,10 @@ export function clientContextText(client, matchedBy, senderRel = null) {
   return JSON.stringify(c);
 }
 
-export function buildUserMessage({ now, client, matchedBy, senderRel, lookups, policies, faq, transcript }) {
+export function buildUserMessage({ now, threadNote = null, client, matchedBy, senderRel, lookups, policies, faq, transcript }) {
   return [
     `NOW: ${now}`,
+    ...(threadNote ? ["", `THREAD NOTE: ${threadNote}`] : []),
     "",
     "CLIENT CONTEXT",
     clientContextText(client, matchedBy, senderRel),
