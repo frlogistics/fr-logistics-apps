@@ -28,11 +28,18 @@ export function miamiClock(d = new Date()) {
   };
 }
 
+// True when a cron tick (every 15 min) should wake the worker: inside the
+// Miami days/hours window and on an interval slot counted from start_hour
+// (interval_minutes 120 with start_hour 7 → 7:00, 9:00, 11:00, 13:00, 15:00).
 export function withinHours(cfg, t) {
   const start = Number(cfg?.start_hour ?? 8);
   const end = Number(cfg?.end_hour ?? 18);
   const days = Array.isArray(cfg?.days) ? cfg.days.map(Number) : [1, 2, 3, 4, 5];
-  return days.includes(t.weekday) && t.hour >= start && t.hour < end;
+  if (!days.includes(t.weekday) || t.hour < start || t.hour >= end) return false;
+  const every = Math.max(15, Number(cfg?.interval_minutes ?? 15));
+  if (every <= 15) return true;
+  const since = (t.hour - start) * 60 + t.minute;
+  return since % every < 15;
 }
 
 // ─── Addresses & headers ─────────────────────────────────────────────────────

@@ -27,7 +27,7 @@ export default async function handler() {
 
   let cfg = null;
   try {
-    const r = await fetch(`${SUPABASE_URL}/rest/v1/wh_mail_assistant_config?id=eq.1&select=enabled,mode,start_hour,end_hour,days`, {
+    const r = await fetch(`${SUPABASE_URL}/rest/v1/wh_mail_assistant_config?id=eq.1&select=enabled,mode,start_hour,end_hour,days,interval_minutes`, {
       headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` },
     });
     if (r.ok) cfg = (await r.json())[0] || null;
