@@ -17,7 +17,7 @@
 //      right, it is a house") or corrects it from the portal; both release the
 //      hold automatically.
 //   2. POST-SHIP — every shipped label of a guarded client is tracked through
-//      ShipStation API V2 /tracking. Returns to sender, address problems,
+//      the UPS Track API (ShipStation V2 for other carriers). Returns to sender, address problems,
 //      Access Point deliveries and failed attempts open an exception, the
 //      client is emailed, and decides in the portal (reship / return to stock
 //      / reroute) approving the carrier cost.
@@ -203,6 +203,120 @@ async function ssTrack(carrierCode, trackingNumber) {
   const text = await r.text();
   if (!r.ok) throw new Error(`V2 tracking ${r.status}: ${text.slice(0, 200)}`);
   return text ? JSON.parse(text) : {};
+}
+
+// ─── UPS Track API (9-dec-2026) ──────────────────────────────────────────────
+// ShipStation V2 /tracking answered 401 "You must upgrade your billing plan"
+// for every label since the guard went live (25-nov), so post-ship tracking
+// never ran. UPS labels (almost all of MXS) are now tracked straight against
+// UPS's free Track API. Credentials live in public.app_secrets (Netlify env
+// vars are at the 4 KB limit): name='ups_client_id' and 'ups_client_secret',
+// from an app created at developer.ups.com with the "Tracking" product.
+// The response is normalised to the same shape ssTrack returns, so
+// classifyTracking and the poll loop do not change.
+const UPS_BASE = 'https://onlinetools.ups.com';
+let upsCredsCache;              // undefined = not read yet, null = not configured
+let upsTokenCache = null;       // { token, exp }
+async function upsCreds() {
+  if (upsCredsCache !== undefined) return upsCredsCache;
+  try {
+    const rows = await sb('app_secrets?select=name,value&name=in.(ups_client_id,ups_client_secret)');
+    const m = Object.fromEntries((rows || []).map((r) => [r.name, String(r.value || '').trim()]));
+    upsCredsCache = m.ups_client_id && m.ups_client_secret ? { id: m.ups_client_id, secret: m.ups_client_secret } : null;
+  } catch (e) {
+    upsCredsCache = null;
+  }
+  return upsCredsCache;
+}
+async function upsToken() {
+  if (upsTokenCache && upsTokenCache.exp > Date.now() + 60000) return upsTokenCache.token;
+  const c = await upsCreds();
+  if (!c) throw new Error('UPS API credentials missing (app_secrets: ups_client_id / ups_client_secret)');
+  const r = await fetch(`${UPS_BASE}/security/v1/oauth/token`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded',
+      Authorization: 'Basic ' + Buffer.from(`${c.id}:${c.secret}`).toString('base64'),
+    },
+    body: 'grant_type=client_credentials',
+  });
+  const text = await r.text();
+  if (!r.ok) throw new Error(`UPS oauth ${r.status}: ${text.slice(0, 200)}`);
+  const j = JSON.parse(text);
+  upsTokenCache = { token: j.access_token, exp: Date.now() + (Number(j.expires_in) || 3600) * 1000 };
+  return upsTokenCache.token;
+}
+// "20261209" + "74700" → ISO in UTC (gmtDate/gmtTime are already GMT)
+function upsGmtIso(d, t) {
+  if (!/^\d{8}$/.test(String(d || ''))) return null;
+  const tt = String(t || '0').padStart(6, '0');
+  return `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}T${tt.slice(0, 2)}:${tt.slice(2, 4)}:${tt.slice(4, 6)}Z`;
+}
+// UPS status.type → the ShipEngine-style status_code classifyTracking reads.
+function upsStatusCode(type) {
+  const t = String(type || '').toUpperCase();
+  if (t === 'D') return 'DE';
+  if (t === 'X' || t === 'RS') return 'EX';
+  if (t === 'M' || t === 'MV') return 'AC';
+  if (!t || t === 'NA') return 'UN';
+  return 'IT';
+}
+function normalizeUps(json) {
+  const ship = (((json || {}).trackResponse || {}).shipment || [])[0] || {};
+  const pkg = (ship.package || [])[0];
+  if (!pkg) {
+    const w = (ship.warnings || [])[0];
+    throw new Error(`UPS track: no package${w ? ' — ' + (w.message || w.code) : ''}`);
+  }
+  const cur = pkg.currentStatus || {};
+  const events = (pkg.activity || []).map((a) => {
+    const st = a.status || {};
+    const loc = ((a.location || {}).address) || {};
+    const where = [loc.city, loc.stateProvince].filter(Boolean).join(', ');
+    return {
+      occurred_at: upsGmtIso(a.gmtDate, a.gmtTime),
+      description: [st.description, where].filter(Boolean).join(' — '),
+      type: st.type || null,
+    };
+  });
+  const last = events[0] || {};
+  const lastType = String(cur.type || last.type || '').toUpperCase();
+  const del = (pkg.deliveryDate || []).find((x) => x && x.type === 'DEL');
+  const statusCode = upsStatusCode(lastType);
+  return {
+    status_code: statusCode,
+    status_description: cur.simplifiedTextDescription || cur.description || last.description || null,
+    carrier_status_description: cur.description || null,
+    exception_description: statusCode === 'EX' ? (cur.description || last.description || null) : null,
+    actual_delivery_date: statusCode === 'DE' ? (last.occurred_at || (del && del.date ? upsGmtIso(del.date, '120000') : null)) : null,
+    events,
+  };
+}
+async function upsTrack(trackingNumber) {
+  const token = await upsToken();
+  const url = `${UPS_BASE}/api/track/v1/details/${enc(trackingNumber)}?locale=en_US&returnSignature=false`;
+  const r = await fetch(url, {
+    headers: {
+      Authorization: `Bearer ${token}`,
+      transId: `frdg-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      transactionSrc: 'fr-delivery-guard',
+    },
+  });
+  if (r.status === 429) { const e = new Error('UPS rate limit'); e.rateLimited = true; throw e; }
+  if (r.status === 401) upsTokenCache = null;
+  const text = await r.text();
+  if (!r.ok) throw new Error(`UPS track ${r.status}: ${text.slice(0, 200)}`);
+  return normalizeUps(text ? JSON.parse(text) : {});
+}
+// One entry point for the poll loop: UPS numbers go to UPS when the
+// credentials exist; everything else (and UPS without credentials) still
+// tries ShipStation V2, so the day the plan includes tracking it just works.
+async function trackShipment(v1CarrierCode, trackingNumber) {
+  const fam = v2CarrierCode(v1CarrierCode);
+  if (fam === 'ups' || /^1Z[0-9A-Z]{16}$/i.test(String(trackingNumber || ''))) {
+    if (await upsCreds()) return upsTrack(trackingNumber);
+  }
+  return ssTrack(fam, trackingNumber);
 }
 
 // Decides whether a tracking state is a case for the client. Returns the
@@ -597,7 +711,7 @@ async function runMonitor({ timeBudgetMs = 20000 } = {}) {
         const t = queue.shift();
         const nowIso = new Date().toISOString();
         try {
-          const r = await ssTrack(v2CarrierCode(t.carrier_code), t.tracking_number);
+          const r = await trackShipment(t.carrier_code, t.tracking_number);
           report.tracked++;
           const events = Array.isArray(r.events) ? r.events : [];
           const last = events[0] || {};
@@ -693,7 +807,7 @@ module.exports = {
   // constants
   OPEN_STATES, PRE_SHIP_DECISIONS, POST_SHIP_DECISIONS, DECISION_TEXT, KIND_TEXT, STAFF_EMAILS,
   // utils
-  addBusinessDays, cleanLine2, cleanEmail, esc, addressVerdict, classifyTracking, v2CarrierCode, carrierLabel, trackingUrl,
+  addBusinessDays, cleanLine2, cleanEmail, esc, addressVerdict, classifyTracking, v2CarrierCode, normalizeUps, upsStatusCode, trackShipment, carrierLabel, trackingUrl,
   pickAddress, validateAddress, shipToSnapshot,
   // data
   sb, sbPatch, guardedClients, clientLabel,
