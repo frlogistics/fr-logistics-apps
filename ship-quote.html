@@ -1,0 +1,1753 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Shipping Quoter · FR-Logistics</title>
+<!--
+  Shipping Quoter (2026-12-08) — backend: netlify/functions/ship-quote.js
+  Parcel rates from ShipStation API v2 (one package per master carton, all the
+  cartons of an order in one request), LTL typed in from uShip, FR prep rules
+  and markup per client, the FR HTML quote email, and the ShipStation orders
+  once the client approves. Clients come from clients-list (single resolver).
+  All visible text is English (house rule); the client email is ES or EN.
+-->
+<style>
+:root{--navy:#0B2545;--teal:#1C7293;--orange:#F4A261;--line:#E2E8F0;--muted:#64748B;--bg:#F8FAFC;--card:#fff;
+  --green:#16A34A;--yellow:#FACC15;--red:#DC2626;--ink:#0f172a}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.45 -apple-system,Segoe UI,Roboto,Arial,sans-serif;color:var(--ink);background:var(--bg)}
+header{background:var(--navy);color:#fff;padding:14px 20px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header h1{margin:0;font-size:18px}header span{color:#CBD5E1;font-size:13px}
+main{max-width:1180px;margin:0 auto;padding:16px 14px 60px;display:grid;gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px}
+.card h2,details.card>summary{margin:0 0 10px;font-size:15px;color:var(--navy);border-left:4px solid var(--orange);padding-left:8px;font-weight:700}
+details.card>summary{cursor:pointer;margin:0;list-style:none}
+details.card>summary::-webkit-details-marker{display:none}
+details.card>summary::after{content:' ▸';color:var(--muted)}details.card[open]>summary::after{content:' ▾'}
+details.card[open]>summary{margin-bottom:10px}
+summary .sm{font-weight:400;color:var(--muted);font-size:12px;margin-left:6px}
+label{display:block;font-size:11.5px;font-weight:600;color:var(--muted);margin:0 0 3px}
+input,select,textarea{width:100%;padding:7px 8px;border:1px solid #CBD5E1;border-radius:6px;font:inherit;font-size:13px;background:#fff;color:var(--ink)}
+input:focus,select:focus,textarea:focus{outline:2px solid var(--teal);border-color:var(--teal)}
+input[type=checkbox]{width:auto;padding:0}
+textarea{min-height:64px;resize:vertical}
+textarea.code{font-family:Consolas,Menlo,monospace;font-size:12px;min-height:120px}
+button{background:var(--navy);color:#fff;border:0;padding:8px 12px;border-radius:6px;cursor:pointer;font:inherit;font-weight:600;font-size:13px;white-space:nowrap}
+button.sec{background:#fff;color:var(--navy);border:1px solid #CBD5E1}
+button.go{background:var(--green)}
+button.warn{background:#B45309}
+button.danger{background:#fff;color:var(--red);border:1px solid #FCA5A5}
+button.icon{padding:5px 8px;font-size:12px}
+button:disabled{opacity:.45;cursor:default}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.grid{display:grid;gap:8px}
+.g2{grid-template-columns:repeat(2,minmax(0,1fr))}.g3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.g4{grid-template-columns:repeat(4,minmax(0,1fr))}.g6{grid-template-columns:repeat(6,minmax(0,1fr))}
+.gq{grid-template-columns:2fr 2fr 1fr}
+.gaddr{grid-template-columns:2fr 1fr}
+.gcity{grid-template-columns:2fr 70px 110px 2fr}
+@media (max-width:820px){.g3,.g4,.g6,.gq,.gaddr,.gcity{grid-template-columns:1fr 1fr}.g2{grid-template-columns:1fr}}
+.muted{color:var(--muted)}.small{font-size:12px}.mono{font-family:Consolas,Menlo,monospace;font-size:12px}.num{text-align:right}
+.hide{display:none!important}
+.msg{margin-top:8px;padding:8px 10px;border-radius:6px;font-size:13px;display:none}.msg.on{display:block}
+.msg.ok{background:var(--green);color:#fff}.msg.err{background:var(--red);color:#fff}.msg.info{background:#F1F5F9;color:#334155}.msg.warn{background:var(--yellow);color:#111}
+.chip{display:inline-block;font-size:11px;font-weight:800;padding:3px 8px;border-radius:12px;letter-spacing:.3px;text-transform:uppercase}
+.st-draft{background:#475569;color:#fff}.st-sent{background:var(--yellow);color:#111}.st-approved{background:var(--green);color:#fff}
+.st-ordered{background:var(--navy);color:#fff}.st-expired,.st-cancelled{background:var(--red);color:#fff}.st-new{background:#E2E8F0;color:#334155}
+.alert{border-radius:8px;padding:9px 12px;font-size:13px;font-weight:600}
+.alert.red{background:var(--red);color:#fff}.alert.yellow{background:var(--yellow);color:#111}.alert.green{background:var(--green);color:#fff}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{background:var(--navy);color:#fff;text-align:left;padding:5px 6px;font-weight:600;font-size:12px;white-space:nowrap}
+td{border-bottom:1px solid var(--line);padding:4px 6px;vertical-align:middle}
+td input,td select{padding:5px 6px}
+.tbl-scroll{overflow-x:auto}
+.ord{border:1px solid var(--line);border-left:5px solid var(--teal);border-radius:8px;padding:10px;margin-top:10px;background:#fff}
+.ord[data-mode=ltl]{border-left-color:#7C3AED}.ord[data-mode=pickup_cartons],.ord[data-mode=pickup_pallet]{border-left-color:var(--orange)}
+.ord[data-mode=buyer_carrier]{border-left-color:#64748B}
+.ord-h{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
+.ord-n{font-weight:800;color:var(--navy);font-size:15px;min-width:28px}
+.ord-h .w-ref{width:190px}.ord-h .w-mode{width:230px}
+.ord-tot{margin-left:auto;font-weight:800;color:var(--navy);font-size:15px}
+.chk{display:flex;gap:6px;align-items:center;font-size:12.5px;font-weight:600;color:var(--ink);margin:0}
+.cl{display:grid;grid-template-columns:minmax(0,3fr) 90px auto;gap:6px;margin-top:6px}
+.box{background:#F8FAFC;border:1px solid var(--line);border-radius:6px;padding:8px;margin-top:8px}
+.calc{margin-top:8px;font-size:12.5px;color:#334155;display:flex;gap:14px;flex-wrap:wrap}
+.calc b{color:var(--navy)}
+.issues{margin-top:6px;display:flex;gap:6px;flex-wrap:wrap}
+.iss{font-size:11.5px;font-weight:700;padding:3px 7px;border-radius:5px;background:var(--red);color:#fff}
+.iss.y{background:var(--yellow);color:#111}
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+@media (max-width:820px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.kpi{border:1px solid var(--line);border-top:3px solid var(--orange);border-radius:6px;padding:8px;background:#F8FAFC;font-size:12px;color:var(--muted)}
+.kpi b{display:block;font-size:19px;color:var(--navy)}
+.kpi.big{border-top-color:var(--green)}.kpi.big b{color:var(--green)}
+.matrix td,.matrix th{text-align:center}.matrix td:first-child,.matrix th:first-child{text-align:left}
+.matrix input{width:78px;text-align:right}
+.na{color:#CBD5E1}
+#emailWrap{background:#e2e8f0;border-radius:8px;overflow-x:auto;margin-top:10px}
+#emailFrame{width:100%;min-width:700px;border:0;display:block;height:400px;background:#e2e8f0}
+.ratepick{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center}
+.carrier-list label{display:flex;gap:8px;align-items:center;font-weight:500;color:var(--ink);font-size:13px;margin:4px 0}
+.badge{display:inline-block;font-size:10.5px;font-weight:700;padding:1px 6px;border-radius:4px;background:#E0F2FE;color:#075985;margin-left:4px}
+.restore{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.sticky-tot{position:sticky;bottom:0;z-index:5;background:var(--navy);color:#fff;border-radius:10px;padding:10px 14px;display:flex;gap:16px;flex-wrap:wrap;align-items:center;font-size:13px}
+.sticky-tot b{font-size:16px}
+</style>
+</head>
+<body>
+<header><h1>🚚 Shipping Quoter</h1><span>Parcel rates from ShipStation · LTL from uShip · FR prep and markup · quote email for the client</span></header>
+<main>
+
+  <!-- 1 · Quote header -->
+  <section class="card" id="cardQuote">
+    <h2>Quote</h2>
+    <div class="grid gq">
+      <div><label for="selClient">Client</label><select id="selClient"><option value="">Loading clients…</option></select></div>
+      <div><label for="selSaved">Saved quotes of this client</label><select id="selSaved" disabled><option value="">—</option></select></div>
+      <div><label>&nbsp;</label><button class="sec" id="btnNew" disabled style="width:100%">New quote</button></div>
+    </div>
+    <div id="restoreBox" class="alert yellow restore hide" style="margin-top:10px"></div>
+    <div id="quoteMeta" class="hide" style="margin-top:10px">
+      <div class="row" style="margin-bottom:8px"><span id="qCode" class="mono">New quote</span><span id="qStatus" class="chip st-new">not saved</span><span id="qDirty" class="small muted"></span></div>
+      <div class="grid g4">
+        <div><label for="inRef">Reference (shipment, PO…)</label><input id="inRef" placeholder="PEAD05"></div>
+        <div><label for="inLang">Email language</label><select id="inLang"><option value="ES">Spanish</option><option value="EN">English</option></select></div>
+        <div><label for="inMarkup">Markup on shipping (%)</label><input id="inMarkup" type="number" step="0.5" min="0" max="200"><div class="small muted" id="markupHint"></div></div>
+        <div><label for="inValid">Valid until</label><input id="inValid" type="date"></div>
+      </div>
+      <div id="billingBox" style="margin-top:10px"></div>
+    </div>
+    <div id="msgQuote" class="msg"></div>
+  </section>
+
+  <!-- 2 · Client setup -->
+  <details class="card hide" id="secCartons">
+    <summary>Cartons of this client <span class="sm">SKU = one master carton · real dims and weight</span></summary>
+    <p class="small muted" style="margin:0 0 8px">Each carton is rated as its own package. Fix a size or weight here and it applies to every order of the open quote (re-rate after).</p>
+    <div class="tbl-scroll"><table id="tblCartons"><thead><tr>
+      <th>Code (SKU)</th><th>Name</th><th>Name in email</th><th class="num">Units</th><th class="num">L in</th><th class="num">W in</th><th class="num">H in</th><th class="num">Weight lb</th><th class="num">Per pallet</th><th>Active</th><th></th>
+    </tr></thead><tbody></tbody></table></div>
+    <div class="row" style="margin-top:8px"><button class="sec" id="btnAddCarton">+ Add carton</button></div>
+    <div id="msgCartons" class="msg"></div>
+  </details>
+
+  <details class="card hide" id="secPrep">
+    <summary>Prep rules and markup <span class="sm" id="prepSource"></span></summary>
+    <p class="small muted" style="margin:0 0 8px">US$ per item. Edits apply to the open quote right away and are saved with it. <b>Save as client defaults</b> keeps them for the next quotes.</p>
+    <div class="tbl-scroll"><table class="matrix" id="tblPrep"></table></div>
+    <div class="grid g4" style="margin-top:10px">
+      <div><label for="pMarkup">Default markup for this client (%)</label><input id="pMarkup" type="number" step="0.5" min="0" max="200" placeholder="blank = client card"></div>
+      <div><label for="pDays">Quote valid (days)</label><input id="pDays" type="number" min="1" max="90"></div>
+      <div><label for="pTare">Empty pallet weight (lb)</label><input id="pTare" type="number" min="0" step="1"></div>
+      <div><label for="pNotes">Notes</label><input id="pNotes" placeholder="Where these rules come from"></div>
+    </div>
+    <div class="row" style="margin-top:10px"><button id="btnSaveProfile">Save as client defaults</button><button class="sec" id="btnResetPrep">Reset to contract rates</button></div>
+    <div id="msgPrep" class="msg"></div>
+  </details>
+
+  <details class="card hide" id="secCarriers">
+    <summary>Carriers to rate <span class="sm" id="carrierCount"></span></summary>
+    <div id="carriersBox" class="carrier-list small muted">Loading carriers from ShipStation…</div>
+    <p class="small muted" style="margin:8px 0 0">Saved in this browser. UPS and FedEx rate all the boxes of an order in one shipment; a carrier that can't (USPS) is rated box by box and added up.</p>
+  </details>
+
+  <!-- 3 · Orders -->
+  <section class="card hide" id="cardOrders">
+    <h2>Orders</h2>
+    <div class="row">
+      <button id="btnAddOrder">+ Add order</button>
+      <button class="sec" id="btnPasteToggle">Paste orders</button>
+      <button class="go" id="btnRateAll">Rate all parcel orders</button>
+      <span class="small muted" id="rateAllInfo"></span>
+    </div>
+    <div id="pasteBox" class="box hide">
+      <label for="pasteArea">Paste from Excel or a CSV, with a header row</label>
+      <textarea id="pasteArea" class="code" placeholder="Ref	Name	Phone	Address	Address 2	City	State	Zip	Carton	Qty	Mode
+LUMINOLI-01	Jessica Gutierrez	737-288-5987	14301 N IH 35	Apt 4208	Pflugerville	TX	78660	250 g	3	parcel
+LUMINOLI-01								1 kg	8"></textarea>
+      <p class="small muted" style="margin:6px 0">Columns: Ref, Name, Company, Phone, Email, Address, Address 2, City, State, Zip, Carton (code or email name), Qty, Mode (parcel · ltl · pickup · pickup pallet · buyer), Residential (yes/no). Rows with the same Ref become one order with several cartons.</p>
+      <div class="row"><button id="btnPasteImport">Add these orders</button><button class="sec" id="btnPasteCancel">Close</button></div>
+      <div id="msgPaste" class="msg"></div>
+    </div>
+    <div id="orders"></div>
+    <div id="msgOrders" class="msg"></div>
+  </section>
+
+  <!-- 4 · Extras -->
+  <section class="card hide" id="cardExtras">
+    <h2>One-time charges <span class="small muted" style="font-weight:400">(optional · e.g. wholesale account setup)</span></h2>
+    <div id="extras"></div>
+    <div class="row" style="margin-top:8px"><button class="sec" id="btnAddExtra">+ Add charge</button></div>
+  </section>
+
+  <!-- 5 · Totals -->
+  <section class="card hide" id="cardTotals">
+    <h2>Totals</h2>
+    <div class="kpis">
+      <div class="kpi"><b id="kOrders">0</b>Orders · <span id="kBoxes">0</span> boxes · <span id="kWeight">0</span> lb</div>
+      <div class="kpi"><b id="kCost">$0.00</b>Carrier cost (FR pays)</div>
+      <div class="kpi"><b id="kMargin">$0.00</b>FR margin on shipping</div>
+      <div class="kpi"><b id="kPrep">$0.00</b>Prep + one-time charges</div>
+    </div>
+    <div class="kpis" style="margin-top:8px">
+      <div class="kpi"><b id="kBilled">$0.00</b>Shipping to client</div>
+      <div class="kpi big" style="grid-column:span 3"><b id="kGrand">$0.00</b>Total to client</div>
+    </div>
+    <div id="totIssues" style="margin-top:10px"></div>
+  </section>
+
+  <!-- 6 · Email -->
+  <section class="card hide" id="cardEmail">
+    <h2>Email to the client</h2>
+    <div class="grid g2">
+      <div><label for="mSubject">Subject</label><input id="mSubject"></div>
+      <div><label for="mGreeting">Greeting</label><input id="mGreeting"></div>
+    </div>
+    <div class="grid g2" style="margin-top:8px">
+      <div><label for="mIntro">Opening paragraph</label><textarea id="mIntro"></textarea></div>
+      <div><label for="mAmber">Extra note in the yellow box (optional)</label><textarea id="mAmber" placeholder="e.g. stock left after these orders"></textarea></div>
+    </div>
+    <div class="grid g2" style="margin-top:8px">
+      <div><label for="mAsks">Extra items for "What we need from you" (one per line)</label><textarea id="mAsks"></textarea></div>
+      <div>
+        <label for="mSign">Signed by</label><input id="mSign" value="Jose Fuentes">
+        <label class="chk" style="margin-top:10px"><input type="checkbox" id="mShowMarkup"> Say the shipping includes the FR markup %</label>
+      </div>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <button id="btnSave">Save quote</button>
+      <button class="go" id="btnCopyEmail">Copy email for Gmail</button>
+      <button class="sec" id="btnCopySubject">Copy subject line</button>
+      <span class="small muted">Saving assigns the quote number shown in the email.</span>
+    </div>
+    <div id="msgEmail" class="msg"></div>
+    <div id="emailWrap"><iframe id="emailFrame" title="Email preview" scrolling="no"></iframe></div>
+  </section>
+
+  <!-- 7 · Status / ShipStation -->
+  <section class="card hide" id="cardShip">
+    <h2>Send, approve, ship</h2>
+    <div class="row">
+      <button class="sec" id="btnMarkSent">Mark as sent</button>
+      <button class="go" id="btnMarkApproved">Client approved</button>
+      <button id="btnCreateOrders">Create ShipStation orders</button>
+      <button class="sec" id="btnCsv">Download ShipStation CSV</button>
+      <button class="sec" id="btnReopen">Reopen as draft</button>
+      <button class="danger" id="btnCancelQuote">Cancel quote</button>
+    </div>
+    <p class="small muted" style="margin:8px 0 0">Only parcel orders go to ShipStation, with the client's billing tag so the labels reach the Billing Generator. Each box is one package: set them in Package Configuration when you buy the label.</p>
+    <div id="shipResult" style="margin-top:8px"></div>
+    <div id="msgShip" class="msg"></div>
+  </section>
+
+  <div class="sticky-tot hide" id="stickyTot"></div>
+</main>
+
+<script>
+'use strict';
+const API = '/.netlify/functions/ship-quote';
+const CLIENTS_API = '/.netlify/functions/clients-list?state=Active';
+const LS_CARRIERS = 'fr_shipquote_carriers';
+const LS_DRAFT = 'fr_shipquote_draft:';
+
+const MODES = {
+  parcel: 'Parcel · ShipStation rates',
+  ltl: 'LTL pallet · uShip quote',
+  pickup_cartons: 'Pickup at warehouse · boxes',
+  pickup_pallet: 'Pickup at warehouse · pallet',
+  buyer_carrier: "Buyer's own carrier · prep only",
+};
+const PREP_FIELDS = [
+  ['per_order', 'Per order'], ['per_carton', 'Per box (prep)'], ['handling_per_carton', 'Per box (pickup handling)'],
+  ['per_pallet', 'Per pallet'], ['pickup_fee', 'Carrier pickup (order)'], ['pallet_film', 'Film / pallet'], ['pallet_supply', 'New pallet (each)'],
+];
+const MODE_FIELDS = {
+  parcel: ['per_order', 'per_carton'],
+  ltl: ['per_order', 'per_carton', 'per_pallet', 'pickup_fee', 'pallet_film', 'pallet_supply'],
+  pickup_cartons: ['per_order', 'per_carton', 'handling_per_carton'],
+  pickup_pallet: ['per_order', 'per_carton', 'per_pallet', 'pallet_film', 'pallet_supply'],
+  buyer_carrier: ['per_order', 'per_carton'],
+};
+const LTL_LOC = {
+  Residence: 'Residence',
+  BusinessWithLoadingDockOrForklift: 'Business with dock or forklift',
+  BusinessWithoutLoadingDockOrForklift: 'Business without dock',
+};
+const PALLET_MODES = ['ltl', 'pickup_pallet'];
+const SS_HEADERS = [
+  'Order #', 'Order Date', 'Date Paid', 'Order Total', 'Amount Paid', 'Tax',
+  'Shipping Paid', 'Shipping Service', 'Height(in)', 'Length(in)', 'Width(in)',
+  'Weight(oz)', 'Custom Field 1', 'Custom Field 2', 'Custom Field 3', 'Order Source',
+  'Notes to the Buyer', 'Notes from the Buyer', 'Internal Notes', 'Gift Message',
+  'Gift Flag', 'Buyer Full Name', 'Buyer First Name', 'Buyer Last Name', 'Buyer Email',
+  'Buyer Phone', 'Buyer Username', 'Recipient Full Name', 'Recipient First Name',
+  'Recipient Last Name', 'Recipient Phone', 'Recipient Company', 'Address Line 1',
+  'Address Line 2', 'Address Line 3', 'City', 'State', 'Postal Code', 'Country Code',
+  'Item SKU', 'Item Name / Title', 'Item Quantity', 'Item Unit Price', 'Item Weight (oz)',
+  'Item Options', 'Item Warehouse Location', 'Item Marketplace ID',
+];
+
+// ─── utils ──────────────────────────────────────────────────────────────────
+const $ = (id) => document.getElementById(id);
+const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const r2 = (x) => Math.round((Number(x) + Number.EPSILON) * 100) / 100;
+const n0 = (x) => { const n = Number(x); return Number.isFinite(n) ? n : 0; };
+const money = (x) => Number(x || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const usd = (x) => '$' + money(x);
+const lbs = (x) => Number(x || 0).toLocaleString('en-US', { maximumFractionDigits: 1 });
+const lbInt = (x) => Math.round(Number(x || 0)).toLocaleString('en-US');
+const intq = (x) => Math.max(0, Math.round(n0(x)));
+let UIDN = 0;
+const uid = () => 'o' + (++UIDN).toString(36) + Date.now().toString(36).slice(-4);
+const stripMarks = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '');
+const cleanService = (s) => String(s || '').replace(/[®™]/g, '').replace(/\s+/g, ' ').trim();
+
+function todayMiami() {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+}
+function addDays(ymd, d) {
+  const [y, m, dd] = ymd.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, dd + d)).toISOString().slice(0, 10);
+}
+function fmtLongDate(ymd, lang) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd || '')) return '';
+  const [y, m, d] = ymd.split('-').map(Number);
+  return new Intl.DateTimeFormat(lang === 'EN' ? 'en-US' : 'es', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(Date.UTC(y, m - 1, d)));
+}
+function titleCase(s) {
+  return String(s || '').toLowerCase().replace(/(^|[\s\-'])([a-záéíóúñü])/g, (m, a, b) => a + b.toUpperCase());
+}
+
+function msg(id, kind, text) {
+  const m = $(id); if (!m) return;
+  m.className = 'msg on ' + kind; m.textContent = text;
+  if (kind === 'ok') setTimeout(() => { if (m.textContent === text) m.className = 'msg'; }, 4000);
+}
+function clr(id) { const m = $(id); if (m) m.className = 'msg'; }
+
+async function api(method, params) {
+  let r;
+  if (method === 'GET') r = await fetch(API + '?' + new URLSearchParams(params));
+  else r = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(params) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok && r.status !== 207) {
+    const e = new Error(j.error || ('HTTP ' + r.status)); e.status = r.status; e.payload = j; throw e;
+  }
+  j._status = r.status;
+  return j;
+}
+
+// ─── state ──────────────────────────────────────────────────────────────────
+const S = {
+  clients: [], ctx: null, carriers: null, carrierSel: new Set(),
+  quote: null, rules: null, tare: 45, dirty: false, saving: false,
+};
+
+function newQuote() {
+  const ctx = S.ctx;
+  const days = (ctx.profile && ctx.profile.quote_valid_days) || 7;
+  return {
+    id: null, quote_code: null, status: 'new',
+    lang: ctx.client.lang || 'ES',
+    markup_pct: ctx.markup.effective,
+    reference: '',
+    valid_until: addDays(todayMiami(), days),
+    orders: [], extras: [],
+    meta: { subject: '', greeting: '', intro: '', amber: '', asks: '', show_markup: false, sign_name: 'Jose Fuentes' },
+    ss_orders: null,
+  };
+}
+
+function nextRef() {
+  const code = (S.ctx.client.client_code || 'ORDER').toUpperCase();
+  const ymd = todayMiami().slice(2).replace(/-/g, '');
+  const used = new Set(S.quote.orders.map((o) => o.ref));
+  for (let i = S.quote.orders.length + 1; i < 999; i++) {
+    const ref = `${code}-${ymd}-${i}`;
+    if (!used.has(ref)) return ref;
+  }
+  return `${code}-${ymd}-${Date.now() % 1000}`;
+}
+
+function newOrder(over) {
+  const o = {
+    uid: uid(), ref: '', name: '', company: '', phone: '', email: '',
+    line1: '', line2: '', city: '', state: '', zip: '', residential: true,
+    mode: 'parcel', cartons: [], pallets: 1, pallet_height_in: 48, pallet_weight_lb: 0,
+    rate: null, rates: [], rated_at: null, rated_sig: null, rate_error: null, rate_errors: [],
+    ltl: { cost: 0, location_type: 'Residence', liftgate: true, reference: '' },
+    show_alt: false, note_client: '', ask_client: '',
+  };
+  Object.assign(o, over || {});
+  if (!o.ref) o.ref = nextRef();
+  if (!o.cartons.length) {
+    const first = activeCartons()[0];
+    o.cartons.push(cartonLine(first ? first.code : '', 1));
+  }
+  return o;
+}
+
+function activeCartons() { return (S.ctx && S.ctx.cartons ? S.ctx.cartons : []).filter((c) => c.active); }
+function catalogCarton(code) { return (S.ctx && S.ctx.cartons ? S.ctx.cartons : []).find((c) => c.code === code) || null; }
+function cartonLine(code, qty) {
+  const c = catalogCarton(code);
+  return {
+    code: code || '', qty: qty == null ? 1 : qty,
+    label: c ? c.label : code, short: c ? (c.short_label || c.label) : code,
+    length: c ? c.length_in : 0, width: c ? c.width_in : 0, height: c ? c.height_in : 0, weight: c ? c.weight_lb : 0,
+    cpp: c ? c.cartons_per_pallet : null,
+  };
+}
+function refreshLineFromCatalog(l) {
+  const c = catalogCarton(l.code);
+  if (!c) return;
+  Object.assign(l, { label: c.label, short: c.short_label || c.label, length: c.length_in, width: c.width_in, height: c.height_in, weight: c.weight_lb, cpp: c.cartons_per_pallet });
+}
+
+// ─── calculations ───────────────────────────────────────────────────────────
+const linesOf = (o) => o.cartons.filter((l) => l.code && intq(l.qty) > 0);
+const boxesOf = (o) => linesOf(o).reduce((s, l) => s + intq(l.qty), 0);
+const weightOf = (o) => r2(linesOf(o).reduce((s, l) => s + intq(l.qty) * n0(l.weight), 0));
+const palletsOf = (o) => Math.max(1, intq(o.pallets) || 1);
+function suggestedPallets(o) {
+  const ls = linesOf(o);
+  if (ls.length !== 1 || !ls[0].cpp) return null;
+  return Math.ceil(intq(ls[0].qty) / ls[0].cpp);
+}
+const palletWeight = (o) => (n0(o.pallet_weight_lb) > 0 ? r2(n0(o.pallet_weight_lb)) : r2(weightOf(o) + n0(S.tare) * palletsOf(o)));
+
+function prepFor(o, mode) {
+  mode = mode || o.mode;
+  const r = (S.rules && S.rules[mode]) || {};
+  const boxes = boxesOf(o);
+  const pallets = PALLET_MODES.includes(mode) ? palletsOf(o) : 0;
+  const qtyOf = { per_order: 1, per_carton: boxes, handling_per_carton: boxes, per_pallet: pallets, pickup_fee: 1, pallet_film: pallets, pallet_supply: pallets };
+  const lines = [];
+  for (const f of MODE_FIELDS[mode]) {
+    const rate = n0(r[f]); const q = qtyOf[f];
+    if (rate > 0 && q > 0) lines.push({ key: f, qty: q, rate: r2(rate), amount: r2(q * rate) });
+  }
+  return { total: r2(lines.reduce((s, l) => s + l.amount, 0)), lines };
+}
+
+function shippingCost(o) {
+  if (o.mode === 'parcel') return o.rate ? r2(n0(o.rate.amount)) : null;
+  if (o.mode === 'ltl') return n0(o.ltl && o.ltl.cost) > 0 ? r2(n0(o.ltl.cost)) : null;
+  return 0;
+}
+
+function sigOf(o) {
+  return JSON.stringify([o.zip, o.state, !!o.residential, linesOf(o).map((l) => [l.code, intq(l.qty), n0(l.length), n0(l.width), n0(l.height), n0(l.weight)])]);
+}
+
+// k = stable key (logic), t = text shown, y = warning (yellow) instead of a block (red)
+const ADDRESS_KEYS = ['addr', 'city', 'state', 'zip', 'nocartons', 'dims'];
+function orderIssues(o) {
+  const out = [];
+  const needAddr = o.mode === 'parcel' || o.mode === 'ltl';
+  if (!o.name && !o.company) out.push({ k: 'name', t: 'Name missing' });
+  if (needAddr) {
+    if (!o.line1) out.push({ k: 'addr', t: 'Address missing' });
+    if (!o.city) out.push({ k: 'city', t: 'City missing' });
+    if (!/^[A-Za-z]{2}$/.test(o.state || '')) out.push({ k: 'state', t: 'State (2 letters)' });
+    if (!/^\d{5}(-\d{4})?$/.test(o.zip || '')) out.push({ k: 'zip', t: 'ZIP missing' });
+  }
+  if (!boxesOf(o)) out.push({ k: 'nocartons', t: 'No cartons' });
+  if (linesOf(o).some((l) => !(n0(l.weight) > 0 && n0(l.length) > 0))) out.push({ k: 'dims', t: 'Carton without size/weight' });
+  if (o.mode === 'parcel' && !o.rate) out.push(o._rating ? { k: 'rating', t: 'Rating…', y: true } : { k: 'norate', t: 'No rate yet' });
+  if (o.mode === 'parcel' && o.rate && o.rated_sig && o.rated_sig !== sigOf(o)) out.push({ k: 'stale', t: 'Address or boxes changed — re-rate', y: true });
+  if (o.mode === 'ltl' && !(n0(o.ltl.cost) > 0)) out.push({ k: 'noltl', t: 'Type the uShip cost' });
+  return out;
+}
+
+function calcOrder(o) {
+  const m = n0(S.quote.markup_pct);
+  const cost = shippingCost(o);
+  const billed = cost === null ? null : r2(cost * (1 + m / 100));
+  const prep = prepFor(o);
+  const total = billed === null ? null : r2(billed + prep.total);
+  let alt = null;
+  if (o.show_alt && (o.mode === 'pickup_cartons' || o.mode === 'pickup_pallet')) {
+    const am = o.mode === 'pickup_cartons' ? 'pickup_pallet' : 'pickup_cartons';
+    const ap = prepFor(o, am);
+    alt = { mode: am, prep: ap.total, total: ap.total };
+  }
+  o._c = { cost, billed, prep, total, alt, boxes: boxesOf(o), weight: weightOf(o), issues: orderIssues(o) };
+  return o._c;
+}
+
+function totals() {
+  const t = { cost: 0, billed: 0, prep: 0, orderTotals: 0, boxes: 0, weight: 0, missing: [], blocking: [], warn: [] };
+  S.quote.orders.forEach((o, i) => {
+    const c = calcOrder(o);
+    t.boxes += c.boxes; t.weight += c.weight; t.prep += c.prep.total;
+    if (c.cost === null) { t.missing.push(i + 1); t.orderTotals += c.prep.total; }
+    else { t.cost += c.cost; t.billed += c.billed; t.orderTotals += c.total; }
+    c.issues.forEach((x) => {
+      const line = { k: x.k, text: `#${i + 1}: ${x.t}` };
+      (x.y ? t.warn : t.blocking).push(line);
+    });
+  });
+  t.extras = r2(S.quote.extras.reduce((s, x) => s + n0(x.amount), 0));
+  t.cost = r2(t.cost); t.billed = r2(t.billed); t.prep = r2(t.prep); t.weight = r2(t.weight);
+  t.margin = r2(t.billed - t.cost);
+  t.grand = r2(t.orderTotals + t.extras);
+  t.complete = S.quote.orders.length > 0 && !t.blocking.length && !t.warn.some((w) => w.k === 'stale' || w.k === 'rating');
+  return t;
+}
+
+// ─── boot & client ──────────────────────────────────────────────────────────
+async function boot() {
+  loadCarrierSel();
+  try {
+    const r = await fetch(CLIENTS_API);
+    const list = await r.json();
+    if (!r.ok || !Array.isArray(list)) throw new Error((list && list.error) || ('HTTP ' + r.status));
+    S.clients = list.sort((a, b) => String(a.display || '').localeCompare(String(b.display || '')));
+    $('selClient').innerHTML = '<option value="">Pick a client…</option>' +
+      S.clients.map((c) => `<option value="${esc(c.id)}">${esc(c.display || c.company || c.name)}</option>`).join('');
+  } catch (e) {
+    $('selClient').innerHTML = '<option value="">Clients could not be loaded</option>';
+    msg('msgQuote', 'err', 'Clients list failed: ' + e.message);
+  }
+  loadCarriers();
+  const p = new URLSearchParams(location.search);
+  if (p.get('client')) { $('selClient').value = p.get('client'); if ($('selClient').value) await selectClient(p.get('client'), p.get('quote')); }
+}
+
+async function selectClient(id, quoteId) {
+  clr('msgQuote');
+  if (!id) { S.ctx = null; S.quote = null; showSections(false); return; }
+  try {
+    $('selClient').disabled = true;
+    const ctx = await api('GET', { action: 'client', client_id: id });
+    S.ctx = ctx;
+    S.rules = JSON.parse(JSON.stringify(ctx.profile ? ctx.profile.prep : ctx.default_prep));
+    S.tare = ctx.profile ? ctx.profile.pallet_tare_lb : 45;
+    S.quote = newQuote();
+    S.dirty = false;
+    renderSavedList();
+    showSections(true);
+    renderAll();
+    if (quoteId) await openQuote(quoteId); else checkLocalDraft();
+  } catch (e) {
+    msg('msgQuote', 'err', 'Client could not be loaded: ' + e.message);
+  } finally {
+    $('selClient').disabled = false;
+  }
+}
+
+function showSections(on) {
+  ['quoteMeta', 'secCartons', 'secPrep', 'secCarriers', 'cardOrders', 'cardExtras', 'cardTotals', 'cardEmail', 'cardShip', 'stickyTot']
+    .forEach((id) => $(id).classList.toggle('hide', !on));
+  $('selSaved').disabled = !on; $('btnNew').disabled = !on;
+}
+
+function renderSavedList() {
+  const qs = (S.ctx && S.ctx.quotes) || [];
+  $('selSaved').innerHTML = `<option value="">${qs.length ? 'Open a saved quote…' : 'No saved quotes yet'}</option>` +
+    qs.map((q) => `<option value="${esc(q.id)}">${esc(q.quote_code)} · ${esc(q.status)} · ${usd(q.grand_total)} · ${esc(String(q.created_at || '').slice(0, 10))}${q.reference ? ' · ' + esc(q.reference) : ''}</option>`).join('');
+}
+
+function upsertSavedList(q) {
+  if (!S.ctx) return;
+  const row = { id: q.id, quote_code: q.quote_code, status: q.status, reference: q.reference, order_count: q.order_count, grand_total: q.grand_total, valid_until: q.valid_until, created_at: q.created_at };
+  const i = S.ctx.quotes.findIndex((x) => x.id === q.id);
+  if (i >= 0) S.ctx.quotes[i] = row; else S.ctx.quotes.unshift(row);
+  renderSavedList();
+  $('selSaved').value = q.id;
+}
+
+async function openQuote(id) {
+  if (!id) return;
+  try {
+    const j = await api('GET', { action: 'quote', id });
+    loadQuoteIntoState(j.quote);
+    renderAll();
+    $('selSaved').value = id;
+    msg('msgQuote', 'info', `Opened ${j.quote.quote_code} (${j.quote.status}).`);
+  } catch (e) { msg('msgQuote', 'err', 'Quote could not be opened: ' + e.message); }
+}
+
+function loadQuoteIntoState(q) {
+  const meta = q.meta || {};
+  if (meta.rules) S.rules = JSON.parse(JSON.stringify(meta.rules));
+  if (meta.pallet_tare_lb != null) S.tare = n0(meta.pallet_tare_lb);
+  S.quote = {
+    id: q.id, quote_code: q.quote_code, status: q.status, lang: q.lang || 'ES',
+    markup_pct: n0(q.markup_pct), reference: q.reference || '', valid_until: q.valid_until || addDays(todayMiami(), 7),
+    extras: (q.extras || []).map((x) => ({ label: x.label, amount: n0(x.amount) })),
+    meta: { subject: meta.subject || '', greeting: meta.greeting || '', intro: meta.intro || '', amber: meta.amber || '', asks: meta.asks || '', show_markup: !!meta.show_markup, sign_name: meta.sign_name || 'Jose Fuentes' },
+    ss_orders: q.ss_orders || null,
+    orders: [],
+  };
+  S.quote.orders = (q.orders || []).map((so) => {
+    const o = newOrder({
+      ref: so.ref, name: so.name, company: so.company, phone: so.phone, email: so.email,
+      line1: so.line1, line2: so.line2, city: so.city, state: so.state, zip: so.zip,
+      residential: so.residential !== false, mode: so.mode,
+      cartons: (so.cartons || []).map((c) => {
+        const cat = catalogCarton(c.code);
+        return { code: c.code, qty: c.qty, label: c.label, short: c.short || c.label, length: c.length, width: c.width, height: c.height, weight: c.weight, cpp: cat ? cat.cartons_per_pallet : null };
+      }),
+      pallets: so.pallets || 1, pallet_height_in: so.pallet_height_in || 48,
+      pallet_weight_lb: 0,
+      rate: so.rate || null, rates: so.rates || [], rated_at: so.rated_at || null,
+      ltl: so.ltl ? { cost: n0(so.ltl.cost), location_type: so.ltl.location_type || 'Residence', liftgate: !!so.ltl.liftgate, reference: so.ltl.reference || '' } : undefined,
+      show_alt: !!so.show_alt, note_client: so.note_client || '', ask_client: so.ask_client || '',
+    });
+    if (!o.ltl) o.ltl = { cost: 0, location_type: 'Residence', liftgate: true, reference: '' };
+    if (o.mode === 'ltl' && n0(so.pallet_weight_lb) > 0 && r2(so.pallet_weight_lb) !== r2(weightOf(o) + n0(S.tare) * palletsOf(o))) o.pallet_weight_lb = n0(so.pallet_weight_lb);
+    o.rated_sig = o.rate ? sigOf(o) : null;
+    return o;
+  });
+  S.dirty = false;
+}
+
+// ─── local draft (browser backup until the quote is saved) ──────────────────
+let lsTimer = null;
+function draftKey() { return LS_DRAFT + (S.ctx ? S.ctx.client.id : ''); }
+function stripPrivate(k, v) { return k && k[0] === '_' ? undefined : v; }
+function saveLocalSoon() {
+  clearTimeout(lsTimer);
+  lsTimer = setTimeout(() => {
+    try {
+      if (!S.ctx || !S.quote || !S.quote.orders.length) return;
+      localStorage.setItem(draftKey(), JSON.stringify({ at: Date.now(), quote: S.quote, rules: S.rules, tare: S.tare }, stripPrivate));
+    } catch (e) { /* storage full or blocked: the server save still works */ }
+  }, 800);
+}
+function clearLocal() { try { localStorage.removeItem(draftKey()); } catch (e) {} }
+function checkLocalDraft() {
+  let d = null;
+  try { d = JSON.parse(localStorage.getItem(draftKey()) || 'null'); } catch (e) {}
+  const box = $('restoreBox');
+  if (!d || !d.quote || !d.quote.orders || !d.quote.orders.length) { box.classList.add('hide'); return; }
+  const when = new Date(d.at).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' });
+  box.innerHTML = `<span>Unsaved work from ${esc(when)}: ${d.quote.orders.length} order(s)${d.quote.quote_code ? ' on ' + esc(d.quote.quote_code) : ''}.</span>
+    <button class="go icon" id="btnRestore">Restore</button><button class="sec icon" id="btnDiscard">Discard</button>`;
+  box.classList.remove('hide');
+  $('btnRestore').onclick = () => {
+    S.quote = d.quote; S.rules = d.rules || S.rules; S.tare = d.tare != null ? d.tare : S.tare;
+    S.quote.orders.forEach((o) => { if (!o.uid) o.uid = uid(); });
+    S.dirty = true; box.classList.add('hide'); renderAll();
+  };
+  $('btnDiscard').onclick = () => { clearLocal(); box.classList.add('hide'); };
+}
+
+function markDirty() {
+  S.dirty = true;
+  $('qDirty').textContent = S.quote && S.quote.id ? '· unsaved changes' : '';
+  saveLocalSoon();
+}
+
+// ─── carriers ───────────────────────────────────────────────────────────────
+function loadCarrierSel() {
+  try { const a = JSON.parse(localStorage.getItem(LS_CARRIERS) || 'null'); if (Array.isArray(a)) S.carrierSel = new Set(a); } catch (e) {}
+}
+function saveCarrierSel() { try { localStorage.setItem(LS_CARRIERS, JSON.stringify([...S.carrierSel])); } catch (e) {} }
+async function loadCarriers() {
+  try {
+    const j = await api('GET', { action: 'carriers' });
+    S.carriers = j.carriers || [];
+    const ids = new Set(S.carriers.map((c) => c.carrier_id));
+    S.carrierSel = new Set([...S.carrierSel].filter((x) => ids.has(x)));
+    if (!S.carrierSel.size) S.carriers.filter((c) => c.suggested).forEach((c) => S.carrierSel.add(c.carrier_id));
+    saveCarrierSel();
+  } catch (e) {
+    S.carriers = [];
+    $('carriersBox').innerHTML = `<div class="alert red">ShipStation carriers could not be loaded: ${esc(e.message)}</div>`;
+  }
+  renderCarriers();
+}
+function renderCarriers() {
+  if (!S.carriers) return;
+  $('carrierCount').textContent = `${S.carrierSel.size} selected`;
+  if (!S.carriers.length) return;
+  $('carriersBox').innerHTML = S.carriers.map((c) => `
+    <label><input type="checkbox" data-carrier="${esc(c.carrier_id)}" ${S.carrierSel.has(c.carrier_id) ? 'checked' : ''}>
+      <b>${esc(c.nickname || c.friendly_name)}</b> <span class="muted">${esc(c.friendly_name)} · ${esc(c.carrier_code || '')} · ${esc(c.carrier_id)}</span>
+      ${c.multi_package ? '<span class="badge">multi-box</span>' : '<span class="badge" style="background:#FEF3C7;color:#92400E">box by box</span>'}
+      ${c.suggested ? '' : '<span class="muted small">(not a parcel carrier)</span>'}
+    </label>`).join('');
+}
+
+// ─── rendering ──────────────────────────────────────────────────────────────
+function renderAll() {
+  renderQuoteHead(); renderCartons(); renderPrep(); renderCarriers();
+  renderOrders(); renderExtras(); renderEmailInputs(); refreshComputed();
+}
+
+function renderQuoteHead() {
+  const q = S.quote, ctx = S.ctx;
+  $('qCode').textContent = q.quote_code || 'New quote';
+  const st = q.status || 'new';
+  $('qStatus').className = 'chip st-' + st;
+  $('qStatus').textContent = st === 'new' ? 'not saved' : st;
+  $('qDirty').textContent = S.dirty && q.id ? '· unsaved changes' : '';
+  $('inRef').value = q.reference || '';
+  $('inLang').value = q.lang;
+  $('inMarkup').value = q.markup_pct;
+  $('inValid').value = q.valid_until || '';
+  const m = ctx.markup;
+  $('markupHint').textContent = `Client card ${m.client_default}%` + (m.profile != null ? ` · client default for quotes ${m.profile}%` : '');
+  const b = ctx.billing;
+  let html;
+  if (!b.ready) html = `<div class="alert yellow">⚠ ShipStation orders can't be created for this client yet. ${esc(b.reason)} You can still quote and send the email.</div>`;
+  else if (b.source === 'ss_store') html = `<div class="alert green">ShipStation billing: store “${esc(b.store_name)}”</div>`;
+  else html = `<div class="alert green">ShipStation billing tag: Custom Field 1 = “${esc(b.custom_field_1 || '')}”</div>`;
+  $('billingBox').innerHTML = html;
+  const locked = q.status === 'ordered' || q.status === 'cancelled';
+  ['inRef', 'inLang', 'inMarkup', 'inValid'].forEach((id) => { $(id).disabled = locked; });
+}
+
+function renderCartons() {
+  const rows = (S.ctx.cartons || []).map((c) => cartonRowHtml(c)).join('');
+  $('tblCartons').querySelector('tbody').innerHTML = rows || '<tr><td colspan="11" class="muted">No cartons yet — add the client\'s master cartons with their real size and weight.</td></tr>';
+}
+function cartonRowHtml(c) {
+  const id = c.id || '';
+  const v = (x) => (x == null ? '' : esc(x));
+  return `<tr data-cid="${esc(id)}">
+    <td><input data-k="code" value="${v(c.code)}" style="min-width:130px"></td>
+    <td><input data-k="label" value="${v(c.label)}" style="min-width:140px"></td>
+    <td><input data-k="short_label" value="${v(c.short_label)}" style="min-width:80px"></td>
+    <td><input data-k="units_per_carton" type="number" value="${v(c.units_per_carton)}" style="width:64px"></td>
+    <td><input data-k="length_in" type="number" step="0.1" value="${v(c.length_in)}" style="width:64px"></td>
+    <td><input data-k="width_in" type="number" step="0.1" value="${v(c.width_in)}" style="width:64px"></td>
+    <td><input data-k="height_in" type="number" step="0.1" value="${v(c.height_in)}" style="width:64px"></td>
+    <td><input data-k="weight_lb" type="number" step="0.01" value="${v(c.weight_lb)}" style="width:74px"></td>
+    <td><input data-k="cartons_per_pallet" type="number" value="${v(c.cartons_per_pallet)}" style="width:64px"></td>
+    <td style="text-align:center"><input data-k="active" type="checkbox" ${c.active === false ? '' : 'checked'}></td>
+    <td><button class="icon" data-act="saveCarton">Save</button></td>
+  </tr>`;
+}
+
+function renderPrep() {
+  const src = S.ctx.profile ? `saved client defaults${S.ctx.profile.updated_by ? ' · ' + S.ctx.profile.updated_by : ''}` : 'from the client\'s contract rates (not saved as defaults yet)';
+  $('prepSource').textContent = '· ' + src;
+  let h = '<thead><tr><th>Mode</th>' + PREP_FIELDS.map(([, l]) => `<th>${esc(l)}</th>`).join('') + '</tr></thead><tbody>';
+  for (const m of Object.keys(MODES)) {
+    h += `<tr><td><b>${esc(MODES[m])}</b></td>` + PREP_FIELDS.map(([f]) => MODE_FIELDS[m].includes(f)
+      ? `<td><input type="number" step="0.01" min="0" data-pm="${m}" data-pf="${f}" value="${n0(S.rules[m] && S.rules[m][f])}"></td>`
+      : '<td class="na">—</td>').join('') + '</tr>';
+  }
+  $('tblPrep').innerHTML = h + '</tbody>';
+  const p = S.ctx.profile;
+  $('pMarkup').value = p && p.markup_pct != null ? p.markup_pct : '';
+  $('pDays').value = p ? p.quote_valid_days : 7;
+  $('pTare').value = S.tare;
+  $('pNotes').value = p && p.notes ? p.notes : '';
+}
+
+function renderOrders() {
+  const box = $('orders');
+  if (!S.quote.orders.length) {
+    box.innerHTML = '<p class="muted" style="margin:10px 0 0">No orders yet. Add one, or paste the client\'s list.</p>';
+    return;
+  }
+  box.innerHTML = S.quote.orders.map((o, i) => orderHtml(o, i)).join('');
+}
+function renderOrder(o) {
+  const i = S.quote.orders.indexOf(o);
+  const el = document.querySelector(`.ord[data-uid="${o.uid}"]`);
+  if (!el || i < 0) { renderOrders(); return; }
+  const tmp = document.createElement('div');
+  tmp.innerHTML = orderHtml(o, i);
+  el.replaceWith(tmp.firstElementChild);
+}
+
+function orderHtml(o, i) {
+  const locked = S.quote.status === 'ordered' || S.quote.status === 'cancelled';
+  const dis = locked ? 'disabled' : '';
+  const v = (x) => esc(x == null ? '' : x);
+  const modeOpts = Object.entries(MODES).map(([k, l]) => `<option value="${k}" ${o.mode === k ? 'selected' : ''}>${esc(l)}</option>`).join('');
+  const cartOpts = (code) => '<option value="">Carton…</option>' + (S.ctx.cartons || []).filter((c) => c.active || c.code === code)
+    .map((c) => `<option value="${esc(c.code)}" ${c.code === code ? 'selected' : ''}>${esc(c.code)} · ${esc(c.label)} · ${c.length_in}×${c.width_in}×${c.height_in} in · ${c.weight_lb} lb</option>`).join('') +
+    (code && !catalogCarton(code) ? `<option value="${esc(code)}" selected>${esc(code)} (not in catalog)</option>` : '');
+  const lines = o.cartons.map((l, k) => `
+    <div class="cl">
+      <select data-cl="${k}" data-cf="code" ${dis}>${cartOpts(l.code)}</select>
+      <input data-cl="${k}" data-cf="qty" type="number" min="0" step="1" value="${v(l.qty)}" ${dis} title="Boxes">
+      <button class="icon danger" data-act="cdel" data-cl="${k}" ${dis} title="Remove">✕</button>
+    </div>`).join('');
+  const resid = o.mode === 'parcel'
+    ? `<label class="chk"><input type="checkbox" data-f="residential" ${o.residential ? 'checked' : ''} ${dis}> Residential</label>` : '';
+  return `<div class="ord" data-uid="${o.uid}" data-mode="${o.mode}">
+    <div class="ord-h">
+      <span class="ord-n">#${i + 1}</span>
+      <input class="w-ref" data-f="ref" value="${v(o.ref)}" placeholder="Order #" title="Order number in ShipStation" ${dis}>
+      <select class="w-mode" data-f="mode" ${dis}>${modeOpts}</select>
+      ${resid}
+      <span class="ord-tot" id="tot_${o.uid}"></span>
+      <button class="icon sec" data-act="up" ${dis || (i === 0 ? 'disabled' : '')} title="Move up">↑</button>
+      <button class="icon sec" data-act="down" ${dis || (i === S.quote.orders.length - 1 ? 'disabled' : '')} title="Move down">↓</button>
+      <button class="icon danger" data-act="del" ${dis} title="Remove order">✕</button>
+    </div>
+    <div class="grid g3">
+      <div><label>Name</label><input data-f="name" value="${v(o.name)}" ${dis}></div>
+      <div><label>Company</label><input data-f="company" value="${v(o.company)}" ${dis}></div>
+      <div><label>Phone</label><input data-f="phone" value="${v(o.phone)}" ${dis}></div>
+    </div>
+    <div class="grid gaddr" style="margin-top:6px">
+      <div><label>Address</label><input data-f="line1" value="${v(o.line1)}" ${dis}></div>
+      <div><label>Address 2 (apt, suite)</label><input data-f="line2" value="${v(o.line2)}" ${dis}></div>
+    </div>
+    <div class="grid gcity" style="margin-top:6px">
+      <div><label>City</label><input data-f="city" value="${v(o.city)}" ${dis}></div>
+      <div><label>State</label><input data-f="state" value="${v(o.state)}" maxlength="2" ${dis}></div>
+      <div><label>ZIP</label><input data-f="zip" value="${v(o.zip)}" maxlength="10" ${dis}></div>
+      <div><label>Email (tracking, optional)</label><input data-f="email" value="${v(o.email)}" ${dis}></div>
+    </div>
+    <div class="box">
+      <label>Cartons <span class="muted" id="cs_${o.uid}"></span></label>
+      ${lines}
+      <div class="row" style="margin-top:6px"><button class="icon sec" data-act="cadd" ${dis}>+ Carton</button></div>
+    </div>
+    ${modeBoxHtml(o, dis)}
+    <div class="grid g2" style="margin-top:8px">
+      <div><label>Note for the client (goes in “Things to check”)</label><input data-f="note_client" value="${v(o.note_client)}" ${dis}></div>
+      <div><label>Ask the client (goes in “What we need”)</label><input data-f="ask_client" value="${v(o.ask_client)}" ${dis}></div>
+    </div>
+    <div class="calc" id="calc_${o.uid}"></div>
+    <div class="issues" id="iss_${o.uid}"></div>
+  </div>`;
+}
+
+function modeBoxHtml(o, dis) {
+  const v = (x) => esc(x == null ? '' : x);
+  if (o.mode === 'parcel') {
+    let pick;
+    if (o._rating) pick = '<span class="muted">Getting rates from ShipStation…</span>';
+    else if (o.rates && o.rates.length) {
+      const sel = o.rate ? o.rates.findIndex((r) => r.carrier_id === o.rate.carrier_id && r.service_code === o.rate.service_code) : -1;
+      pick = `<select data-act="pickrate" ${dis}>${o.rates.map((r, k) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${esc(usd(r.amount))} · ${esc(cleanService(r.service))} · ${esc(r.carrier)}${r.delivery_days ? ' · ' + esc(r.delivery_days) + ' d' : ''}${r.method === 'per_box' ? ' · box by box' : ''}${r.negotiated ? ' · negotiated' : ''}</option>`).join('')}</select>`;
+    } else pick = '<span class="muted">No rates yet.</span>';
+    const errs = (o.rate_error ? `<div class="iss" style="margin-top:6px">${esc(o.rate_error)}</div>` : '') +
+      ((o.rate_errors || []).length ? `<div class="small muted" style="margin-top:6px">Not rated: ${o.rate_errors.map((e) => esc((e.carrier || e.carrier_id || '') + ' — ' + e.message)).join(' · ')}</div>` : '');
+    const when = o.rated_at ? `<span class="small muted">Rated ${esc(new Date(o.rated_at).toLocaleString('en-US', { dateStyle: 'short', timeStyle: 'short' }))}</span>` : '';
+    return `<div class="box"><label>Parcel rate (carrier cost, before markup)</label>
+      <div class="ratepick"><div>${pick}</div><button class="icon go" data-act="rate" ${dis || (o._rating ? 'disabled' : '')}>${o.rates && o.rates.length ? 'Re-rate' : 'Get rates'}</button></div>
+      <div class="row" style="margin-top:4px">${when}</div>${errs}</div>`;
+  }
+  if (o.mode === 'ltl') {
+    const sug = suggestedPallets(o);
+    const locOpts = Object.entries(LTL_LOC).map(([k, l]) => `<option value="${k}" ${o.ltl.location_type === k ? 'selected' : ''}>${esc(l)}</option>`).join('');
+    return `<div class="box"><label>LTL from uShip — type the quote (the uShip API will fill this later)</label>
+      <div class="grid g6">
+        <div><label>Pallets${sug ? ` <span class="muted">(≈ ${sug} at ${esc(linesOf(o)[0].cpp)}/pallet)</span>` : ''}</label><input data-f="pallets" type="number" min="1" step="1" value="${v(o.pallets)}" ${dis}></div>
+        <div><label>Height (in)</label><input data-f="pallet_height_in" type="number" min="1" step="1" value="${v(o.pallet_height_in)}" ${dis}></div>
+        <div><label>Weight (lb)</label><input data-f="pallet_weight_lb" type="number" min="0" step="1" value="${n0(o.pallet_weight_lb) > 0 ? v(o.pallet_weight_lb) : ''}" placeholder="${esc(lbs(palletWeight(o)))} auto" ${dis}></div>
+        <div><label>Delivery place</label><select data-f="ltl.location_type" ${dis}>${locOpts}</select></div>
+        <div><label>uShip cost (US$)</label><input data-f="ltl.cost" type="number" min="0" step="0.01" value="${n0(o.ltl.cost) > 0 ? v(o.ltl.cost) : ''}" ${dis}></div>
+        <div><label>uShip quote #</label><input data-f="ltl.reference" value="${v(o.ltl.reference)}" ${dis}></div>
+      </div>
+      <label class="chk" style="margin-top:6px"><input type="checkbox" data-f="ltl.liftgate" ${o.ltl.liftgate ? 'checked' : ''} ${dis}> Liftgate at delivery</label>
+      <div class="small muted" style="margin-top:4px">Pallet 40×48. Auto weight = boxes + ${esc(lbs(S.tare))} lb per empty pallet. Quote it in uShip with the same place type and liftgate.</div></div>`;
+  }
+  if (o.mode === 'pickup_cartons' || o.mode === 'pickup_pallet') {
+    const pal = o.mode === 'pickup_pallet'
+      ? `<div style="max-width:160px;margin-bottom:6px"><label>Pallets</label><input data-f="pallets" type="number" min="1" step="1" value="${v(o.pallets)}" ${dis}></div>` : '';
+    return `<div class="box"><label>Pickup at the warehouse — no shipping, prep and handling only</label>${pal}
+      <label class="chk"><input type="checkbox" data-f="show_alt" ${o.show_alt ? 'checked' : ''} ${dis}> Also show the ${o.mode === 'pickup_cartons' ? 'pallet' : 'boxes'} option in the email (they choose)</label></div>`;
+  }
+  return '<div class="box small muted">The buyer ships with their own carrier or label: prep only, no shipping charge.</div>';
+}
+
+function renderExtras() {
+  const locked = S.quote.status === 'ordered' || S.quote.status === 'cancelled';
+  $('extras').innerHTML = S.quote.extras.length ? S.quote.extras.map((x, k) => `
+    <div class="grid" style="grid-template-columns:minmax(0,3fr) 140px auto;margin-top:6px">
+      <input data-x="${k}" data-xf="label" value="${esc(x.label)}" placeholder="Description (shown to the client)" ${locked ? 'disabled' : ''}>
+      <input data-x="${k}" data-xf="amount" type="number" step="0.01" min="0" value="${esc(x.amount)}" ${locked ? 'disabled' : ''}>
+      <button class="icon danger" data-act="xdel" data-x="${k}" ${locked ? 'disabled' : ''}>✕</button>
+    </div>`).join('') : '<p class="small muted" style="margin:0">None.</p>';
+}
+
+function renderEmailInputs() {
+  const m = S.quote.meta, a = autoTexts();
+  $('mSubject').value = m.subject; $('mSubject').placeholder = a.subject;
+  $('mGreeting').value = m.greeting; $('mGreeting').placeholder = a.greeting;
+  $('mIntro').value = m.intro; $('mIntro').placeholder = a.intro;
+  $('mAmber').value = m.amber; $('mAsks').value = m.asks;
+  $('mSign').value = m.sign_name || 'Jose Fuentes';
+  $('mShowMarkup').checked = !!m.show_markup;
+}
+
+// Everything computed: per-order lines, totals, email, buttons.
+let emailTimer = null;
+function refreshComputed() {
+  if (!S.quote) return;
+  const t = totals();
+  const mk = n0(S.quote.markup_pct);
+  S.quote.orders.forEach((o) => {
+    const c = o._c;
+    const tot = $('tot_' + o.uid); if (!tot) return;
+    tot.textContent = c.total === null ? '—' : usd(c.total);
+    $('cs_' + o.uid).textContent = c.boxes ? `· ${c.boxes} box${c.boxes === 1 ? '' : 'es'} · ${lbs(c.weight)} lb` : '';
+    const prepTxt = c.prep.lines.map((l) => (l.qty === 1 ? money(l.rate) : `${l.qty} × ${money(l.rate)}`)).join(' + ') || '0';
+    let shipTxt;
+    if (o.mode === 'parcel' || o.mode === 'ltl') shipTxt = c.cost === null ? 'Shipping <b>—</b>' : `Shipping ${usd(c.cost)} + ${mk}% = <b>${usd(c.billed)}</b>`;
+    else shipTxt = 'Shipping <b>none</b>';
+    const altTxt = c.alt ? ` · <span class="muted">${c.alt.mode === 'pickup_pallet' ? 'on a pallet' : 'in boxes'}: ${usd(c.alt.total)}</span>` : '';
+    $('calc_' + o.uid).innerHTML = `<span>${shipTxt}</span><span>Prep <b>${usd(c.prep.total)}</b> <span class="muted">(${esc(prepTxt)})</span></span><span>Total <b>${c.total === null ? '—' : usd(c.total)}</b>${altTxt}</span>`;
+    $('iss_' + o.uid).innerHTML = c.issues.map((x) => `<span class="iss ${x.y ? 'y' : ''}">${esc(x.t)}</span>`).join('');
+  });
+  $('kOrders').textContent = S.quote.orders.length;
+  $('kBoxes').textContent = t.boxes;
+  $('kWeight').textContent = lbs(t.weight);
+  $('kCost').textContent = usd(t.cost);
+  $('kMargin').textContent = usd(t.margin);
+  $('kPrep').textContent = usd(r2(t.prep + t.extras));
+  $('kBilled').textContent = usd(t.billed);
+  $('kGrand').textContent = usd(t.grand) + (t.missing.length ? ' *' : '');
+  const issues = [];
+  if (t.missing.length) issues.push(`<div class="alert red">* Not priced yet: order ${t.missing.join(', ')}. The total leaves out their shipping.</div>`);
+  const other = t.blocking.filter((x) => x.k !== 'norate' && x.k !== 'noltl');
+  if (other.length) issues.push(`<div class="alert red" style="margin-top:6px">Fix before sending: ${esc(other.map((x) => x.text).join(' · '))}</div>`);
+  if (t.warn.length) issues.push(`<div class="alert yellow" style="margin-top:6px">${esc(t.warn.map((x) => x.text).join(' · '))}</div>`);
+  $('totIssues').innerHTML = issues.join('');
+  $('stickyTot').innerHTML = `<span>${esc(S.quote.quote_code || 'New quote')}</span><span>${S.quote.orders.length} orders · ${t.boxes} boxes</span><span>Carrier ${usd(t.cost)}</span><span>Margin ${usd(t.margin)}</span><span>Total to client <b>${usd(t.grand)}${t.missing.length ? ' *' : ''}</b></span>`;
+  renderButtons(t);
+  clearTimeout(emailTimer);
+  emailTimer = setTimeout(() => renderEmail(t), 120);
+}
+
+function renderButtons(t) {
+  t = t || totals();
+  const q = S.quote, st = q.status;
+  const locked = st === 'ordered' || st === 'cancelled';
+  const saved = !!q.id && !S.dirty;
+  const parcels = q.orders.filter((o) => o.mode === 'parcel');
+  $('btnSave').disabled = locked || !q.orders.length || S.saving || (!!q.id && !S.dirty);
+  $('btnSave').textContent = q.id ? (S.dirty ? 'Save changes' : 'Saved') : 'Save quote';
+  $('btnCopyEmail').disabled = !t.complete || locked && st === 'cancelled';
+  $('btnMarkSent').disabled = !(saved && t.complete && st === 'draft');
+  $('btnMarkApproved').disabled = !(saved && t.complete && (st === 'draft' || st === 'sent'));
+  $('btnCreateOrders').disabled = !(st === 'approved' && !S.dirty && S.ctx.billing.ready && parcels.length);
+  $('btnCsv').disabled = !parcels.length;
+  $('btnReopen').disabled = !(q.id && ['sent', 'approved', 'expired', 'cancelled'].includes(st));
+  $('btnCancelQuote').disabled = !(q.id && !['ordered', 'cancelled'].includes(st));
+  $('btnRateAll').disabled = locked || !parcels.length;
+  $('btnAddOrder').disabled = locked; $('btnPasteToggle').disabled = locked; $('btnAddExtra').disabled = locked;
+  const ss = q.ss_orders;
+  $('shipResult').innerHTML = ss && ss.results ? `<div class="alert ${ss.results.every((r) => r.success) ? 'green' : 'yellow'}">ShipStation orders (${esc(String(ss.created_at || '').slice(0, 16).replace('T', ' '))}${ss.custom_field_1 ? ' · Custom Field 1 “' + esc(ss.custom_field_1) + '”' : ''}${ss.store ? ' · store ' + esc(ss.store) : ''}): ` +
+    ss.results.map((r) => `${esc(r.order_number)} ${r.success ? '✓' : '✕ ' + esc(r.error || '')}`).join(' · ') + '</div>' : '';
+}
+
+// ─── email (FR HTML format) ─────────────────────────────────────────────────
+const T = {
+  ES: {
+    account: 'Cuenta', quote: 'Cotización', ref: 'Ref.', pending: '(se asigna al guardar)',
+    order: 'Pedido', boxes: 'Cajas', shipping: 'Envío US$', prep: 'Preparación', total: 'Total US$',
+    sec1: 'Cotización por pedido', secPickup: 'Retiro en el almacén', secLtl: 'Envío en pallet (LTL)', secNotes: 'Datos a revisar antes de despachar',
+    need: 'Lo que necesitamos de ustedes', approve: 'La aprobación de cada pedido que quieran despachar.',
+    closing: 'Con tu aprobación preparamos los pedidos y te pasamos los números de seguimiento. Cualquier duda, me escribes o me llamas.', regards: 'Saludos,',
+    pickupWhere: 'Retira en nuestro almacén', pickupLbl: 'Retiro', buyerLbl: 'Carrier del comprador',
+    inBoxes: 'en cajas', onPallet: 'en pallet', and: 'y', of: 'de',
+  },
+  EN: {
+    account: 'Account', quote: 'Quote', ref: 'Ref.', pending: '(assigned when saved)',
+    order: 'Order', boxes: 'Boxes', shipping: 'Shipping US$', prep: 'Prep', total: 'Total US$',
+    sec1: 'Quote by order', secPickup: 'Pickup at our warehouse', secLtl: 'Pallet shipment (LTL)', secNotes: 'Things to check before we ship',
+    need: 'What we need from you', approve: 'Your approval of each order you want us to ship.',
+    closing: 'Once you approve, we prepare the orders and send you the tracking numbers. Any questions, just reply or call me.', regards: 'Best regards,',
+    pickupWhere: 'Picks up at our warehouse', pickupLbl: 'Pickup', buyerLbl: "Buyer's carrier",
+    inBoxes: 'in boxes', onPallet: 'on a pallet', and: 'and', of: '×',
+  },
+};
+const LOC_TXT = {
+  ES: { Residence: 'en una residencia', BusinessWithLoadingDockOrForklift: 'en un negocio con muelle o montacargas', BusinessWithoutLoadingDockOrForklift: 'en un negocio sin muelle' },
+  EN: { Residence: 'to a residence', BusinessWithLoadingDockOrForklift: 'to a business with a dock or forklift', BusinessWithoutLoadingDockOrForklift: 'to a business without a dock' },
+};
+
+function joinList(items, lang) {
+  const a = items.filter(Boolean);
+  if (a.length <= 1) return a.join('');
+  return a.slice(0, -1).join(', ') + ' ' + T[lang].and + ' ' + a[a.length - 1];
+}
+// [1,2,3,4] → "del 1 al 4" · [1,3] → "1 y 3" · [1,2,3,6] → "1 al 3 y 6"
+function fmtNums(nums, lang) {
+  const s = [...nums].sort((a, b) => a - b), segs = [];
+  for (let i = 0; i < s.length;) {
+    let j = i; while (j + 1 < s.length && s[j + 1] === s[j] + 1) j++;
+    if (j - i >= 2) segs.push([s[i], s[j]]); else for (let k = i; k <= j; k++) segs.push([s[k]]);
+    i = j + 1;
+  }
+  if (segs.length === 1 && segs[0].length === 2) return lang === 'EN' ? `${segs[0][0]} to ${segs[0][1]}` : `del ${segs[0][0]} al ${segs[0][1]}`;
+  return joinList(segs.map((g) => (g.length === 2 ? (lang === 'EN' ? `${g[0]} to ${g[1]}` : `${g[0]} al ${g[1]}`) : String(g[0]))), lang);
+}
+function carrierFamilies(orders) {
+  const set = new Set();
+  orders.forEach((o) => { if (o.rate) set.add(cleanService(o.rate.carrier_name || o.rate.carrier || '').split(' ')[0]); });
+  return [...set].filter(Boolean);
+}
+function firstName() {
+  const n = (S.ctx.client.name || '').trim().split(/\s+/)[0];
+  return n ? titleCase(n) : '';
+}
+
+function autoTexts() {
+  const q = S.quote, lang = q.lang, n = q.orders.length;
+  const brand = S.ctx.client.display || '';
+  const fn = firstName();
+  const subject = lang === 'EN'
+    ? `Shipping quote for ${n === 1 ? '1 order' : n + ' orders'} · ${brand}`
+    : `Cotización de envío de ${n === 1 ? '1 pedido' : n + ' pedidos'} · ${brand}`;
+  const greeting = lang === 'EN' ? (fn ? `Hi ${fn},` : 'Hello,') : (fn ? `Hola, ${fn}:` : 'Hola:');
+  const groups = {};
+  q.orders.forEach((o, i) => {
+    const g = o.mode === 'pickup_pallet' ? 'pickup_cartons' : o.mode;
+    (groups[g] = groups[g] || []).push(i + 1);
+  });
+  const parcelOrders = q.orders.filter((o) => o.mode === 'parcel');
+  const fam = carrierFamilies(parcelOrders);
+  const famTxt = fam.length ? ` (${joinList(fam, lang)})` : '';
+  const clauses = [];
+  const all = Object.keys(groups).length === 1 && n > 1;
+  for (const [g, nums] of Object.entries(groups)) {
+    const one = nums.length === 1;
+    const who = all ? (lang === 'EN' ? 'all of them' : 'todos') : lang === 'EN'
+      ? (one ? `order ${nums[0]}` : `orders ${fmtNums(nums, lang)}`)
+      : (one ? `el pedido ${nums[0]}` : `los pedidos ${fmtNums(nums, lang)}`);
+    let c;
+    if (lang === 'EN') {
+      if (g === 'parcel') c = `${who} ${one && !all ? 'ships' : 'ship'} by parcel${famTxt}, in boxes`;
+      else if (g === 'ltl') c = `${who} ${one && !all ? 'ships on a pallet' : 'ship on pallets'} by LTL freight`;
+      else if (g === 'pickup_cartons') c = `${who} ${one && !all ? 'is' : 'are'} picked up at our warehouse`;
+      else c = `${who} ${one && !all ? 'goes' : 'go'} with the buyer's own carrier`;
+    } else {
+      if (g === 'parcel') c = `${who} ${one && !all ? 'va' : 'van'} por paquetería${famTxt}, en cajas`;
+      else if (g === 'ltl') c = `${who} ${one && !all ? 'va en un pallet' : 'van en pallets'} por transporte de carga (LTL)`;
+      else if (g === 'pickup_cartons') c = `${who} ${one && !all ? 'lo retiran' : 'los retiran'} en nuestro almacén`;
+      else c = `${who} ${one && !all ? 'sale' : 'salen'} con el carrier del comprador`;
+    }
+    clauses.push(c);
+  }
+  let modes = '';
+  if (clauses.length) {
+    const last = clauses.pop();
+    modes = (clauses.length ? clauses.join('; ') + ' ' + T[lang].and + ' ' + last : last);
+    modes = modes.charAt(0).toUpperCase() + modes.slice(1) + '.';
+  }
+  const head = lang === 'EN'
+    ? (n === 1 ? 'Here is the quote for the order.' : `Here is the quote for the ${n} orders.`)
+    : (n === 1 ? 'Te paso la cotización del pedido.' : `Te paso la cotización de los ${n} pedidos.`);
+  return { subject, greeting, intro: n ? `${head} ${modes}` : head };
+}
+
+function prepSentences(lang, modesUsed) {
+  const R = S.rules, out = [];
+  const $u = (x) => 'US$' + money(x);
+  const has = (m) => modesUsed.has(m);
+  const basic = (r) => {
+    const p = [];
+    if (r.per_order > 0) p.push(lang === 'EN' ? `${$u(r.per_order)} per order` : `${$u(r.per_order)} por pedido`);
+    if (r.per_carton > 0) p.push(lang === 'EN' ? `${$u(r.per_carton)} per master carton` : `${$u(r.per_carton)} por caja máster`);
+    return p;
+  };
+  if (has('parcel') || has('buyer_carrier')) {
+    const r = R[has('parcel') ? 'parcel' : 'buyer_carrier'];
+    const p = basic(r);
+    if (p.length) out.push(lang === 'EN' ? `Prep of each order in boxes: ${joinList(p, lang)}.` : `Preparación de cada pedido en cajas: ${joinList(p, lang)}.`);
+    if (has('parcel') && has('buyer_carrier')) {
+      const b = basic(R.buyer_carrier);
+      if (JSON.stringify(b) !== JSON.stringify(p) && b.length) out.push(lang === 'EN' ? `Orders with the buyer's carrier: ${joinList(b, lang)}.` : `Pedidos con el carrier del comprador: ${joinList(b, lang)}.`);
+    }
+  }
+  if (has('ltl')) {
+    const r = R.ltl, p = basic(r);
+    if (r.per_pallet > 0) p.push(lang === 'EN'
+      ? `${$u(r.per_pallet)} per pallet${r.pickup_fee > 0 ? ' out' : ' (outbound and pickup coordination)'}`
+      : `${$u(r.per_pallet)} por pallet${r.pickup_fee > 0 ? ' de salida' : ' (salida y coordinación del retiro)'}`);
+    if (r.pickup_fee > 0) p.push(lang === 'EN' ? `${$u(r.pickup_fee)} carrier pickup coordination` : `${$u(r.pickup_fee)} de coordinación del retiro`);
+    if (r.pallet_film > 0) p.push(lang === 'EN' ? `${$u(r.pallet_film)} of stretch film per pallet` : `${$u(r.pallet_film)} de film por pallet`);
+    if (r.pallet_supply > 0) p.push(lang === 'EN' ? `${$u(r.pallet_supply)} per new pallet` : `${$u(r.pallet_supply)} por tarima nueva`);
+    if (p.length) out.push(lang === 'EN' ? `Pallet orders (LTL): ${joinList(p, lang)}.` : `Pedidos en pallet (LTL): ${joinList(p, lang)}.`);
+  }
+  return out;
+}
+
+function pickupParagraph(o, i, lang) {
+  const n = i + 1, who = o.name || o.company || '';
+  const boxes = boxesOf(o), lb = weightOf(o);
+  const base = prepFor(o, 'pickup_cartons').lines.filter((l) => l.key === 'per_order' || l.key === 'per_carton');
+  const baseTot = r2(base.reduce((s, l) => s + l.amount, 0));
+  const rc = S.rules.pickup_cartons, rp = S.rules.pickup_pallet;
+  const tc = prepFor(o, 'pickup_cartons').total, tp = prepFor(o, 'pickup_pallet').total;
+  const $u = (x) => 'US$' + money(x);
+  const showBoxes = o.mode === 'pickup_cartons' || o.show_alt, showPallet = o.mode === 'pickup_pallet' || o.show_alt;
+  const baseTxt = base.map((l) => (l.key === 'per_order'
+    ? (lang === 'EN' ? `${$u(l.rate)} for the order` : `${$u(l.rate)} por la orden`)
+    : (lang === 'EN' ? `${$u(l.rate)} for each of the ${l.qty} boxes` : `${$u(l.rate)} por cada una de las ${l.qty} cajas`)));
+  const palletExtras = [];
+  if (n0(rp.pallet_film) > 0) palletExtras.push(lang === 'EN' ? `${$u(rp.pallet_film)} film` : `${$u(rp.pallet_film)} de film`);
+  if (n0(rp.pallet_supply) > 0) palletExtras.push(lang === 'EN' ? `${$u(rp.pallet_supply)} pallet` : `${$u(rp.pallet_supply)} de tarima`);
+  const palletHandling = r2(tp - baseTot);
+  let s;
+  if (lang === 'EN') {
+    s = `Order ${n}${who ? ' (' + who + ')' : ''}: since the buyer picks it up, there is no shipping charge. We charge the order prep, ${$u(baseTot)}${baseTxt.length ? ' (' + joinList(baseTxt, lang) + ')' : ''}, plus handling at the warehouse`;
+    const parts = [];
+    if (showBoxes) parts.push(`in boxes, ${$u(rc.handling_per_carton)} per box (${$u(r2(n0(rc.handling_per_carton) * boxes))})`);
+    if (showPallet) parts.push(`on a pallet, ${$u(palletHandling)}${palletExtras.length ? ' including ' + joinList(palletExtras, lang) : ''}`);
+    s += parts.length > 1 ? `, depending on how they take it: ${parts.join('; ')}. That is ${$u(tc)} in boxes or ${$u(tp)} on a pallet. Let us know which one.` : `: ${parts[0]}. Total ${$u(showBoxes ? tc : tp)}.`;
+    s += ' We are open Monday to Friday, 9:00 AM to 4:30 PM; we need the pickup day and the name of the person coming.';
+    if (showBoxes) s += ` In boxes it is ${boxes} box${boxes === 1 ? '' : 'es'}, about ${lbInt(lb)} lb in total, so they need a pickup or a van with room.`;
+    if (showPallet) s += ' On a pallet it has to be a truck we can load with the forklift.';
+  } else {
+    s = `Pedido ${n}${who ? ' (' + who + ')' : ''}: como lo retira el comprador, no hay costo de envío. Se cobra la preparación del pedido, ${$u(baseTot)}${baseTxt.length ? ' (' + joinList(baseTxt, lang) + ')' : ''}, más el manejo en el almacén`;
+    const parts = [];
+    if (showBoxes) parts.push(`en cajas son ${$u(rc.handling_per_carton)} por caja (${$u(r2(n0(rc.handling_per_carton) * boxes))})`);
+    if (showPallet) parts.push(`en pallet, ${$u(palletHandling)}${palletExtras.length ? ' con ' + joinList(palletExtras, lang) : ''}`);
+    s += parts.length > 1 ? `, que depende de cómo lo retiren: ${parts.join(', y ')}. O sea, ${$u(tc)} si se lo llevan en cajas o ${$u(tp)} si se lo llevan en pallet. Avísennos cuál prefieren.` : `: ${parts[0]}. En total, ${$u(showBoxes ? tc : tp)}.`;
+    s += ' Atendemos de lunes a viernes, de 9:00 a. m. a 4:30 p. m.; para tenerlo listo necesitamos el día del retiro y el nombre de quien viene.';
+    if (showBoxes) s += ` En cajas son ${boxes} caja${boxes === 1 ? '' : 's'} de unas ${lbInt(lb)} lb en total, así que tienen que venir en una camioneta o van con espacio.`;
+    if (showPallet) s += ' En pallet, tiene que ser un camión en el que lo podamos subir con el montacargas.';
+  }
+  return s;
+}
+
+function ltlParagraph(o, i, lang) {
+  const n = i + 1, who = o.name || o.company || '';
+  const where = [o.city, [o.state, o.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+  const p = palletsOf(o), h = intq(o.pallet_height_in) || 48, lb = palletWeight(o);
+  const loc = LOC_TXT[lang][o.ltl.location_type] || LOC_TXT[lang].Residence;
+  if (lang === 'EN') {
+    return `Order ${n}${who ? ' (' + who + (where ? ', ' + where : '') + ')' : ''}: ${p} pallet${p === 1 ? '' : 's'} of 40×48×${h}", about ${lbInt(lb)} lb, delivered ${loc}${o.ltl.liftgate ? ', with liftgate' : ''}. Please confirm they can receive it at destination.`;
+  }
+  return `Pedido ${n}${who ? ' (' + who + (where ? ', ' + where : '') + ')' : ''}: ${p === 1 ? 'va en 1 pallet' : 'va en ' + p + ' pallets'} de 40×48×${h}", unos ${lbInt(lb)} lb, con entrega ${loc}${o.ltl.liftgate ? ' y liftgate (plataforma para bajar el pallet)' : ''}. Confírmennos que en destino lo pueden recibir.`;
+}
+
+function emailHtml(t) {
+  const q = S.quote, lang = q.lang, L = T[lang], ctx = S.ctx;
+  const a = autoTexts(), m = q.meta;
+  const today = fmtLongDate(todayMiami(), lang);
+  const valid = fmtLongDate(q.valid_until, lang);
+  const font = "font-family:'DM Sans',Arial,Helvetica,sans-serif;";
+  const syne = "font-family:'Syne',Arial,Helvetica,sans-serif;";
+  const chip = (num, title) => `<tr><td style="padding:22px 28px 6px;"><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;"><tr>
+    <td style="background:#16a34a;color:#ffffff;${syne}font-weight:800;font-size:13px;border-radius:14px;padding:4px 11px;">${num}</td>
+    <td style="padding-left:10px;${syne}font-weight:700;font-size:17px;color:#0F172A;">${esc(title)}</td></tr></table></td></tr>`;
+  const para = (html) => `<tr><td style="padding:8px 28px 4px;"><p style="margin:0;font-size:14px;line-height:1.6;color:#0F172A;">${html}</p></td></tr>`;
+  const th = (txt, right) => `<td${right ? ' align="right"' : ''} style="padding:9px ${right ? '8px' : '10px'};color:#ffffff;${syne}font-weight:700;font-size:12px;white-space:nowrap;">${esc(txt)}</td>`;
+  const sub = (txt) => `<br><span style="font-size:11px;color:#475569;font-weight:400;">${esc(txt)}</span>`;
+
+  // orders table
+  let rows = '';
+  q.orders.forEach((o, i) => {
+    const c = o._c || calcOrder(o);
+    const bg = i % 2 ? ' style="background:#f8fafc;"' : '';
+    const who = o.name || o.company || `${L.order} ${i + 1}`;
+    const where = (o.mode === 'pickup_cartons' || o.mode === 'pickup_pallet') ? L.pickupWhere : [o.city, [o.state, o.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+    const boxesTxt = linesOf(o).map((l, k) => `${k ? '+ ' : ''}${intq(l.qty)} ${L.of} ${esc(l.short || l.label || l.code)}`).join('<br>');
+    let shipCell, shipSub;
+    if (o.mode === 'parcel') { shipCell = c.billed === null ? '—' : money(c.billed); shipSub = o.rate ? cleanService(o.rate.service) : ''; }
+    else if (o.mode === 'ltl') { shipCell = c.billed === null ? '—' : money(c.billed); shipSub = `LTL · ${palletsOf(o)} pallet${palletsOf(o) === 1 ? '' : 's'}`; }
+    else if (o.mode === 'buyer_carrier') { shipCell = '—'; shipSub = L.buyerLbl; }
+    else { shipCell = '—'; shipSub = L.pickupLbl; }
+    const pickupNow = o.mode === 'pickup_cartons' ? L.inBoxes : L.onPallet;
+    const prepSub = c.alt ? sub(pickupNow) : '';
+    const totSub = c.alt ? sub(`${money(c.alt.total)} ${c.alt.mode === 'pickup_pallet' ? L.onPallet : L.inBoxes}`) : '';
+    rows += `<tr${bg}>
+      <td style="padding:9px 10px;border-top:1px solid #e2e8f0;"><b>${i + 1} · ${esc(who)}</b><br><span style="font-size:11.5px;color:#475569;">${esc(where)}</span></td>
+      <td style="padding:9px 8px;border-top:1px solid #e2e8f0;">${boxesTxt}</td>
+      <td align="right" style="padding:9px 8px;border-top:1px solid #e2e8f0;white-space:nowrap;${shipCell === '—' ? 'color:#475569;' : ''}">${shipCell}${shipSub ? sub(shipSub) : ''}</td>
+      <td align="right" style="padding:9px 8px;border-top:1px solid #e2e8f0;white-space:nowrap;">${money(c.prep.total)}${prepSub}</td>
+      <td align="right" style="padding:9px 10px;border-top:1px solid #e2e8f0;font-weight:700;white-space:nowrap;">${c.total === null ? '—' : money(c.total)}${totSub}</td></tr>`;
+  });
+  q.extras.forEach((x) => {
+    rows += `<tr><td colspan="4" style="padding:9px 10px;border-top:1px solid #e2e8f0;">${esc(x.label)}</td>
+      <td align="right" style="padding:9px 10px;border-top:1px solid #e2e8f0;font-weight:700;">${money(x.amount)}</td></tr>`;
+  });
+  const altOrders = q.orders.map((o, i) => (o._c && o._c.alt ? i + 1 : 0)).filter(Boolean);
+  const totLbl = (lang === 'EN' ? (q.orders.length === 1 ? 'Total' : `Total for the ${q.orders.length} orders`) : (q.orders.length === 1 ? 'Total' : `Total de los ${q.orders.length} pedidos`)) +
+    (altOrders.length ? ` <span style="font-weight:400;font-size:11.5px;color:#475569;">(${lang === 'EN' ? 'with order' : 'con el pedido'} ${altOrders.map((n) => n + ' ' + (q.orders[n - 1].mode === 'pickup_cartons' ? L.inBoxes : L.onPallet)).join(', ')})</span>` : '');
+  rows += `<tr style="background:#f1f5f9;"><td colspan="4" style="padding:10px;border-top:2px solid #065F46;font-weight:700;color:#065F46;">${totLbl}</td>
+    <td align="right" style="padding:10px;border-top:2px solid #065F46;font-weight:700;color:#065F46;white-space:nowrap;">${money(t.grand)}</td></tr>`;
+
+  const modesUsed = new Set(q.orders.map((o) => o.mode));
+  const notes = prepSentences(lang, modesUsed);
+  if (m.show_markup && (modesUsed.has('parcel') || modesUsed.has('ltl'))) {
+    notes.push(lang === 'EN' ? `Shipping is the carrier's rate of the day plus ${money(q.markup_pct).replace(/\.00$/, '')}% FR-Logistics handling.` : `El envío es la tarifa del carrier del día más un ${money(q.markup_pct).replace(/\.00$/, '')}% de gestión de FR-Logistics.`);
+  }
+  if (q.orders.length > 1) notes.push(lang === 'EN' ? 'Each order can be approved on its own.' : 'Cada pedido se puede aprobar por separado.');
+
+  let secN = 1, body = '';
+  body += chip(secN++, L.sec1);
+  body += `<tr><td style="padding:8px 28px 4px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;font-size:13px;border:1px solid #e2e8f0;">
+    <tr style="background:#065F46;">${th(L.order)}${th(L.boxes)}${th(L.shipping, true)}${th(L.prep, true)}${th(L.total, true)}</tr>${rows}</table>
+    ${notes.length ? `<p style="margin:10px 0 0;font-size:12.5px;line-height:1.55;color:#475569;">${esc(notes.join(' '))}</p>` : ''}</td></tr>`;
+
+  const pickups = q.orders.map((o, i) => [o, i]).filter(([o]) => o.mode === 'pickup_cartons' || o.mode === 'pickup_pallet');
+  if (pickups.length) {
+    body += chip(secN++, L.secPickup);
+    pickups.forEach(([o, i]) => { body += para(esc(pickupParagraph(o, i, lang))); });
+  }
+  const ltls = q.orders.map((o, i) => [o, i]).filter(([o]) => o.mode === 'ltl');
+  if (ltls.length) {
+    body += chip(secN++, L.secLtl);
+    ltls.forEach(([o, i]) => { body += para(esc(ltlParagraph(o, i, lang))); });
+  }
+  const noted = q.orders.map((o, i) => [o, i]).filter(([o]) => (o.note_client || '').trim());
+  if (noted.length) {
+    body += chip(secN++, L.secNotes);
+    body += `<tr><td style="padding:8px 28px 4px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;">` +
+      noted.map(([o, i]) => `<tr><td valign="top" style="width:20px;padding:0 0 8px;font-weight:700;color:#16a34a;">•</td>
+        <td style="padding:0 0 8px;font-size:14px;line-height:1.55;color:#0F172A;"><b>${esc(L.order)} ${i + 1}:</b> ${esc(o.note_client)}</td></tr>`).join('') + '</table></td></tr>';
+  }
+
+  // amber
+  const amberTxt = (lang === 'EN'
+    ? `Shipping prices are today's (${today}) and are confirmed when we ship. This quote is valid until ${valid}.`
+    : `Los precios de envío son los de hoy (${today}) y se confirman al despachar. Esta cotización vale hasta el ${valid}.`) +
+    (m.amber ? ' ' + m.amber : '');
+  body += `<tr><td style="padding:14px 28px 4px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;background:#fffbeb;border:1px solid #fde68a;border-radius:6px;">
+    <tr><td style="padding:12px 16px;font-size:13px;line-height:1.6;color:#92400e;">${esc(amberTxt)}</td></tr></table></td></tr>`;
+
+  // dark card
+  const asks = [L.approve];
+  ltls.forEach(([o, i]) => asks.push(lang === 'EN' ? `Order ${i + 1}: confirm they can receive the pallet at destination.` : `Pedido ${i + 1}: que en destino pueden recibir el pallet.`));
+  pickups.forEach(([o, i]) => asks.push(lang === 'EN'
+    ? `Order ${i + 1}: the pickup day and the name of the person coming${o.show_alt ? ', and whether they take it in boxes or on a pallet' : ''}.`
+    : `Pedido ${i + 1}: el día del retiro, el nombre de quien viene${o.show_alt ? ' y si se lo llevan en cajas o en pallet' : ''}.`));
+  q.orders.forEach((o, i) => { if ((o.ask_client || '').trim()) asks.push(`${L.order} ${i + 1}: ${o.ask_client.trim()}`); });
+  (m.asks || '').split(/\n+/).map((s) => s.trim()).filter(Boolean).forEach((s) => asks.push(s));
+  body += `<tr><td style="padding:18px 28px 8px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;background:#0F172A;border-radius:8px;">
+    <tr><td style="padding:16px 20px;"><div style="${syne}font-weight:700;font-size:15px;color:#ffffff;margin:0 0 10px;">${esc(L.need)}</div>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;">` +
+    asks.map((s, k) => `<tr><td valign="top" style="width:22px;padding:0 0 8px;font-weight:700;font-size:13px;color:#0ea55f;">${k + 1}.</td>
+      <td style="padding:0 0 8px;font-size:13px;line-height:1.55;color:#e2e8f0;">${esc(s)}</td></tr>`).join('') +
+    '</table></td></tr></table></td></tr>';
+
+  const sign = (m.sign_name || 'Jose Fuentes').trim();
+  const isJose = /^jose fuentes$/i.test(stripMarks(sign));
+  const code = ctx.client.client_code || '';
+  const footer = lang === 'EN'
+    ? `Shipping prices calculated on ${today} with the carton sizes and weights on file for account ${code}. Services provided under the Operations Agreement in force.`
+    : `Precios de envío calculados el ${today} con las medidas y pesos de caja registrados para la cuenta ${code}. Servicios prestados bajo el Operations Agreement vigente.`;
+  const refBits = [`<b style="color:#0F172A;">${esc(L.account)}:</b> ${esc(code)}`, `<b style="color:#0F172A;">${esc(L.quote)}:</b> ${esc(q.quote_code || L.pending)}`];
+  if (q.reference) refBits.push(`<b style="color:#0F172A;">${esc(L.ref)}:</b> ${esc(q.reference)}`);
+
+  return `<table role="presentation" width="660" cellpadding="0" cellspacing="0" border="0" align="center" style="width:660px;max-width:660px;background:#ffffff;border-collapse:collapse;${font}color:#0F172A;">
+  <tr><td style="background:#065F46;background-image:linear-gradient(90deg,#065F46 0%,#0ea55f 100%);padding:22px 28px;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;"><tr>
+    <td style="${syne}font-weight:800;font-size:22px;color:#ffffff;letter-spacing:.5px;">FR-LOGISTICS</td>
+    <td align="right" style="${font}font-size:12px;color:#d1fae5;">Amazon SPN Certified 3PL · Doral · Miami, FL</td></tr></table></td></tr>
+  <tr><td style="background:#f1f5f9;padding:10px 28px;font-size:12px;color:#475569;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;"><tr>
+    <td style="font-size:12px;color:#475569;">${refBits.join(' &nbsp;·&nbsp; ')}</td>
+    <td align="right" style="font-size:12px;color:#475569;white-space:nowrap;">${esc(today)}</td></tr></table></td></tr>
+  <tr><td style="padding:24px 28px 6px;font-size:15px;line-height:1.6;color:#0F172A;">
+    <p style="margin:0 0 12px;">${esc(m.greeting || a.greeting)}</p>
+    <p style="margin:0;">${esc(m.intro || a.intro)}</p></td></tr>
+  ${body}
+  <tr><td style="padding:18px 28px 4px;font-size:14px;line-height:1.6;color:#0F172A;">
+    <p style="margin:0;">${esc(L.closing)}</p><p style="margin:12px 0 0;">${esc(L.regards)}</p></td></tr>
+  <tr><td style="padding:14px 28px 22px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;border-top:3px solid #16a34a;">
+    <tr><td style="padding-top:12px;font-size:13px;line-height:1.55;color:#475569;">
+      <div style="${syne}font-weight:700;font-size:15px;color:#0F172A;">${esc(sign)}</div>
+      <div>${isJose ? 'Owner / Operations Manager · FR-Logistics' : 'FR-Logistics'}</div>
+      <div>FR Logistics Miami Inc, d/b/a FR-Logistics</div>
+      <div>10893 NW 17th Street, Unit 121, Miami, FL 33172</div>
+      <div><a href="mailto:josefuentes@fr-logistics.net" style="color:#065F46;text-decoration:none;">josefuentes@fr-logistics.net</a> · (305) 240-3172 · <a href="https://fr-logistics.net" style="color:#065F46;text-decoration:none;">fr-logistics.net</a></div>
+    </td></tr></table></td></tr>
+  <tr><td style="background:#f1f5f9;padding:12px 28px;font-size:11px;line-height:1.5;color:#94a3b8;">${esc(footer)}</td></tr>
+</table>`;
+}
+
+// The preview lives in an iframe so the page's own CSS can't change how the
+// email looks; what gets copied is the same HTML string, inline styles only.
+const EMAIL_HEAD = '<meta charset="utf-8"><link rel="preconnect" href="https://fonts.googleapis.com">' +
+  '<link href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=DM+Sans:wght@400;500;700&display=swap" rel="stylesheet">' +
+  '<style>body{margin:0;background:#e2e8f0;padding:18px 8px;font-family:"DM Sans",Arial,Helvetica,sans-serif}</style>';
+let lastEmail = null;
+function renderEmail(t) {
+  if (!S.quote || !S.ctx) return Promise.resolve();
+  t = t || totals();
+  const a = autoTexts();
+  $('mSubject').placeholder = a.subject; $('mGreeting').placeholder = a.greeting; $('mIntro').placeholder = a.intro;
+  const html = S.quote.orders.length ? emailHtml(t) : '<p style="text-align:center;color:#475569;font-size:13px;margin:20px">Add orders to see the email.</p>';
+  if (html === lastEmail) return Promise.resolve();
+  lastEmail = html;
+  const f = $('emailFrame');
+  return new Promise((resolve) => {
+    const fit = () => { try { f.style.height = (f.contentDocument.documentElement.scrollHeight + 4) + 'px'; } catch (e) {} };
+    const done = setTimeout(resolve, 2000);
+    f.onload = () => { fit(); setTimeout(fit, 700); clearTimeout(done); resolve(); };
+    f.srcdoc = `<!doctype html><html><head>${EMAIL_HEAD}</head><body><div id="email">${html}</div></body></html>`;
+  });
+}
+function plainText(html) {
+  const d = document.createElement('div');
+  d.style.cssText = 'position:fixed;left:-20000px;top:0;width:660px';
+  d.innerHTML = html; document.body.appendChild(d);
+  const txt = d.innerText; d.remove();
+  return txt;
+}
+function subjectText() {
+  const a = autoTexts();
+  const s = (S.quote.meta.subject || a.subject).trim();
+  return S.quote.quote_code && !s.includes(S.quote.quote_code) ? `${s} · ${S.quote.quote_code}` : s;
+}
+
+// ─── save / status / ShipStation ────────────────────────────────────────────
+function orderForSave(o) {
+  const c = calcOrder(o);
+  const pallets = PALLET_MODES.includes(o.mode) ? palletsOf(o) : 0;
+  return {
+    ref: o.ref, name: o.name, company: o.company, phone: o.phone, email: o.email,
+    line1: o.line1, line2: o.line2, city: o.city, state: (o.state || '').toUpperCase(), zip: o.zip, residential: !!o.residential,
+    mode: o.mode,
+    cartons: linesOf(o).map((l) => ({ code: l.code, label: l.label, short: l.short, qty: intq(l.qty), length: n0(l.length), width: n0(l.width), height: n0(l.height), weight: n0(l.weight) })),
+    weight_lb: c.weight, pallets, pallet_height_in: o.mode === 'ltl' ? intq(o.pallet_height_in) : 0,
+    pallet_weight_lb: o.mode === 'ltl' ? palletWeight(o) : 0,
+    rate: o.mode === 'parcel' ? o.rate : null,
+    rates: o.mode === 'parcel' ? (o.rates || []).slice(0, 12) : [],
+    rated_at: o.mode === 'parcel' ? o.rated_at : null,
+    ltl: o.mode === 'ltl' ? { cost: n0(o.ltl.cost), location_type: o.ltl.location_type, liftgate: !!o.ltl.liftgate, reference: o.ltl.reference } : null,
+    prep: c.prep, alt: c.alt, show_alt: !!o.show_alt,
+    shipping_cost: c.cost === null ? 0 : c.cost, shipping_billed: c.billed === null ? 0 : c.billed,
+    total: c.total === null ? c.prep.total : c.total,
+    note_client: o.note_client, ask_client: o.ask_client,
+  };
+}
+
+async function saveQuote() {
+  if (S.saving) return false;
+  const q = S.quote;
+  if (!q.orders.length) { msg('msgEmail', 'err', 'Add at least one order.'); return false; }
+  S.saving = true; renderButtons();
+  try {
+    const j = await api('POST', {
+      action: 'save_quote', id: q.id || undefined, client_id: S.ctx.client.id,
+      lang: q.lang, markup_pct: n0(q.markup_pct), reference: q.reference, valid_until: q.valid_until,
+      orders: q.orders.map(orderForSave), extras: q.extras.filter((x) => (x.label || '').trim()),
+      meta: { ...q.meta, rules: S.rules, pallet_tare_lb: S.tare },
+    });
+    q.id = j.quote.id; q.quote_code = j.quote.quote_code; q.status = j.quote.status;
+    S.dirty = false; clearLocal(); upsertSavedList(j.quote);
+    renderQuoteHead();
+    msg('msgEmail', 'ok', `Saved as ${q.quote_code}.`);
+    return true;
+  } catch (e) {
+    msg('msgEmail', 'err', 'Not saved: ' + e.message);
+    return false;
+  } finally {
+    S.saving = false; refreshComputed();
+  }
+}
+
+async function setStatus(status, okText) {
+  try {
+    const j = await api('POST', { action: 'set_status', id: S.quote.id, status });
+    S.quote.status = j.quote.status; upsertSavedList(j.quote);
+    renderAll(); msg('msgShip', 'ok', okText);
+  } catch (e) { msg('msgShip', 'err', e.message); }
+}
+
+async function createOrders() {
+  const parcels = S.quote.orders.filter((o) => o.mode === 'parcel');
+  if (!confirm(`Create ${parcels.length} order(s) in ShipStation for ${S.ctx.client.display}?\n\n${parcels.map((o) => '• ' + o.ref + ' — ' + (o.name || o.company)).join('\n')}`)) return;
+  $('btnCreateOrders').disabled = true;
+  try {
+    const j = await api('POST', { action: 'create_orders', id: S.quote.id });
+    S.quote.ss_orders = j.quote ? j.quote.ss_orders : null;
+    if (j.quote) { S.quote.status = j.quote.status; upsertSavedList(j.quote); }
+    renderAll();
+    if (j.ok) msg('msgShip', 'ok', `${j.results.length} order(s) created in ShipStation.`);
+    else msg('msgShip', 'warn', 'Some orders were not created — see the list. Fix and press Create again (the ones already created are updated, not duplicated).');
+  } catch (e) { msg('msgShip', 'err', e.message); renderButtons(); }
+}
+
+// ShipStation imports go out as plain ASCII (accents and symbols simplified).
+function asciiSafe(v) {
+  return stripMarks(v == null ? '' : String(v))
+    .replace(/[·•]/g, '-').replace(/×/g, 'x').replace(/[‘’´]/g, "'").replace(/[“”]/g, '"')
+    .replace(/[–—]/g, '-').replace(/ñ/g, 'n').replace(/Ñ/g, 'N').replace(/[^\x20-\x7E]/g, '');
+}
+function csvCell(v) {
+  const s = asciiSafe(v);
+  return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+function downloadCsv() {
+  const q = S.quote, b = S.ctx.billing;
+  const parcels = q.orders.filter((o) => o.mode === 'parcel');
+  const d = todayMiami().split('-');
+  const date = `${Number(d[1])}/${Number(d[2])}/${d[0]}`;
+  const lines = [SS_HEADERS.map(csvCell).join(',')];
+  parcels.forEach((o) => {
+    const parts = String(o.name || '').trim().split(/\s+/);
+    const first = parts[0] || '', last = parts.slice(1).join(' ');
+    const base = {
+      'Order #': o.ref, 'Order Date': date, 'Shipping Service': o.rate ? cleanService(o.rate.service) : '',
+      'Weight(oz)': Math.round(weightOf(o) * 16), 'Custom Field 1': b.custom_field_1 || '', 'Custom Field 2': q.quote_code || '',
+      'Order Source': 'FR-Logistics', 'Internal Notes': `Shipping quote ${q.quote_code || ''} - ${boxesOf(o)} boxes, one package per box`,
+      'Buyer Email': o.email || '', 'Recipient Full Name': o.name, 'Recipient First Name': first, 'Recipient Last Name': last,
+      'Recipient Phone': o.phone, 'Recipient Company': o.company, 'Address Line 1': o.line1, 'Address Line 2': o.line2,
+      'City': o.city, 'State': (o.state || '').toUpperCase(), 'Postal Code': o.zip, 'Country Code': 'US',
+    };
+    linesOf(o).forEach((l) => {
+      const row = Object.assign({}, base, { 'Item SKU': l.code, 'Item Name / Title': l.label || l.code, 'Item Quantity': intq(l.qty), 'Item Unit Price': 0, 'Item Weight (oz)': Math.round(n0(l.weight) * 16) });
+      lines.push(SS_HEADERS.map((h) => csvCell(row[h] !== undefined ? row[h] : '')).join(','));
+    });
+  });
+  const blob = new Blob([lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `FR-Logistics_ShipQuote_${q.quote_code || (S.ctx.client.client_code + '_' + todayMiami())}.csv`;
+  document.body.appendChild(a); a.click(); a.remove();
+  msg('msgShip', 'info', `CSV with ${parcels.length} parcel order(s). In ShipStation import it into the manual store with the usual column mapping.`);
+}
+
+// ─── copy for Gmail ─────────────────────────────────────────────────────────
+function fallbackCopy(node, doc) {
+  doc = doc || document;
+  const r = doc.createRange(); r.selectNodeContents(node);
+  const sel = doc.defaultView.getSelection(); sel.removeAllRanges(); sel.addRange(r);
+  let ok = false; try { ok = doc.execCommand('copy'); } catch (e) {}
+  sel.removeAllRanges(); return ok;
+}
+async function copyEmail() {
+  if (!S.quote.id || S.dirty) {
+    const ok = await saveQuote();
+    if (!ok) return;
+  }
+  const html = emailHtml(totals());
+  await renderEmail();
+  try {
+    if (!window.ClipboardItem) throw new Error('no ClipboardItem');
+    await navigator.clipboard.write([new ClipboardItem({
+      'text/html': new Blob([html], { type: 'text/html' }),
+      'text/plain': new Blob([plainText(html)], { type: 'text/plain' }),
+    })]);
+    msg('msgEmail', 'ok', `Email of ${S.quote.quote_code} copied — paste it in Gmail (Ctrl+V). Then press “Mark as sent”.`);
+  } catch (e) {
+    let ok = false;
+    try {
+      const doc = $('emailFrame').contentDocument;
+      ok = fallbackCopy(doc.getElementById('email'), doc);
+    } catch (e2) {}
+    msg('msgEmail', ok ? 'ok' : 'warn', ok ? 'Copied (compat mode) — paste it in Gmail.' : 'Saved. Click “Copy email for Gmail” once more to copy it.');
+  }
+}
+async function copySubject() {
+  const t = subjectText();
+  try { await navigator.clipboard.writeText(t); msg('msgEmail', 'ok', 'Subject copied: ' + t); }
+  catch (e) { msg('msgEmail', 'info', t); }
+}
+
+// ─── paste import ───────────────────────────────────────────────────────────
+const HDR = {
+  ref: ['ref', 'order', 'order #', 'order#', 'order number', 'pedido', '#', 'orden'],
+  name: ['name', 'recipient', 'nombre', 'recibe', 'cliente', 'customer'],
+  company: ['company', 'empresa'],
+  phone: ['phone', 'tel', 'telefono', 'telephone', 'celular'],
+  email: ['email', 'e-mail', 'correo'],
+  line1: ['address', 'address1', 'address 1', 'street', 'direccion', 'line1', 'address line 1'],
+  line2: ['address2', 'address 2', 'apt', 'suite', 'line2', 'address line 2', 'apto'],
+  city: ['city', 'ciudad'],
+  state: ['state', 'estado', 'st'],
+  zip: ['zip', 'zipcode', 'zip code', 'postal', 'postal code', 'cp', 'codigo postal'],
+  carton: ['carton', 'box', 'sku', 'caja', 'item sku'],
+  qty: ['qty', 'quantity', 'boxes', 'cajas', 'cantidad'],
+  mode: ['mode', 'modo', 'type', 'tipo', 'envio'],
+  residential: ['residential', 'res', 'residencial'],
+};
+function normH(s) { return stripMarks(s).toLowerCase().replace(/\s+/g, ' ').trim(); }
+function splitRow(line, delim) {
+  if (delim === '\t') return line.split('\t');
+  const out = []; let cur = '', inq = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (inq) { if (ch === '"' && line[i + 1] === '"') { cur += '"'; i++; } else if (ch === '"') inq = false; else cur += ch; }
+    else if (ch === '"') inq = true; else if (ch === delim) { out.push(cur); cur = ''; } else cur += ch;
+  }
+  out.push(cur); return out;
+}
+function matchCarton(v) {
+  const k = normH(v).replace(/\s+/g, '');
+  if (!k) return null;
+  const all = S.ctx.cartons || [];
+  return all.find((c) => normH(c.code).replace(/\s+/g, '') === k) ||
+    all.find((c) => normH(c.short_label || '').replace(/\s+/g, '') === k) ||
+    all.find((c) => normH(c.label).replace(/\s+/g, '') === k) ||
+    all.find((c) => normH(c.code).replace(/\s+/g, '').includes(k) || normH(c.short_label || '').replace(/\s+/g, '').includes(k)) || null;
+}
+function matchMode(v) {
+  const k = normH(v);
+  if (!k) return null;
+  if (/pallet|palet/.test(k) && /pick|retir/.test(k)) return 'pickup_pallet';
+  if (/pick|retir|local/.test(k)) return 'pickup_cartons';
+  if (/ltl|pallet|palet|freight|carga/.test(k)) return 'ltl';
+  if (/buyer|own|comprador|propio/.test(k)) return 'buyer_carrier';
+  if (/parcel|ups|fedex|usps|paquet|ground/.test(k)) return 'parcel';
+  return null;
+}
+function importPaste() {
+  const raw = $('pasteArea').value.replace(/\r/g, '').split('\n').filter((l) => l.trim());
+  if (raw.length < 2) { msg('msgPaste', 'err', 'Paste a header row and at least one order row.'); return; }
+  const delim = raw[0].includes('\t') ? '\t' : (raw[0].split(';').length > raw[0].split(',').length ? ';' : ',');
+  const head = splitRow(raw[0], delim).map(normH);
+  const col = {};
+  for (const [k, names] of Object.entries(HDR)) { const i = head.findIndex((h) => names.includes(h)); if (i >= 0) col[k] = i; }
+  if (col.carton === undefined || col.qty === undefined) { msg('msgPaste', 'err', 'The header needs at least a Carton and a Qty column.'); return; }
+  const byKey = new Map(); const created = []; const problems = [];
+  let last = null;
+  raw.slice(1).forEach((line, li) => {
+    const cells = splitRow(line, delim).map((c) => c.trim());
+    const g = (k) => (col[k] !== undefined ? (cells[col[k]] || '') : '');
+    const ref = g('ref');
+    const key = ref || (g('name') || g('line1') ? g('name') + '|' + g('line1') : '');
+    let o = key ? byKey.get(key) : last;
+    if (!o) {
+      if (!key && !last) { problems.push(`row ${li + 2}: no order to attach the carton to`); return; }
+      o = newOrder({ ref: ref || undefined, cartons: [{ code: '', qty: 0 }] });
+      o.cartons = [];
+      byKey.set(key, o); created.push(o);
+      S.quote.orders.push(o);   // now, so the next order without a Ref gets the next number
+    }
+    last = o;
+    const set = (k, f) => { const v = g(k); if (v && !o[f]) o[f] = v; };
+    set('name', 'name'); set('company', 'company'); set('phone', 'phone'); set('email', 'email');
+    set('line1', 'line1'); set('line2', 'line2'); set('city', 'city'); set('zip', 'zip');
+    if (g('state') && !o.state) o.state = g('state').toUpperCase().slice(0, 2);
+    const md = matchMode(g('mode')); if (md) o.mode = md;
+    const rs = normH(g('residential')); if (rs) o.residential = !/^(no|n|false|0|comercial|commercial|business)$/.test(rs);
+    else if (g('company') && col.residential === undefined) o.residential = false;
+    const cv = g('carton'), qty = intq(g('qty'));
+    if (cv) {
+      const c = matchCarton(cv);
+      if (!c) problems.push(`row ${li + 2}: carton “${cv}” is not in this client's catalog`);
+      else if (qty > 0) {
+        const ex = o.cartons.find((l) => l.code === c.code);
+        if (ex) ex.qty = intq(ex.qty) + qty; else o.cartons.push(cartonLine(c.code, qty));
+      }
+    }
+  });
+  created.forEach((o) => { if (!o.cartons.length) { const f = activeCartons()[0]; o.cartons.push(cartonLine(f ? f.code : '', 0)); } });
+  markDirty(); renderOrders(); refreshComputed();
+  msg('msgPaste', problems.length ? 'warn' : 'ok', `${created.length} order(s) added.` + (problems.length ? ' Check: ' + problems.slice(0, 6).join(' · ') : ''));
+  if (!problems.length) { $('pasteArea').value = ''; }
+}
+
+// ─── rates ──────────────────────────────────────────────────────────────────
+async function rateOrder(o) {
+  const miss = orderIssues(o).filter((x) => ADDRESS_KEYS.includes(x.k));
+  if (miss.length) { o.rate_error = 'Before rating: ' + miss.map((x) => x.t).join(', '); renderOrder(o); refreshComputed(); return; }
+  if (!S.carrierSel.size) { o.rate_error = 'Pick at least one carrier in “Carriers to rate”.'; renderOrder(o); refreshComputed(); return; }
+  o._rating = true; o.rate_error = null; renderOrder(o); refreshComputed();
+  try {
+    const j = await api('POST', {
+      action: 'rates',
+      ship_to: { name: o.name, company: o.company, phone: o.phone, line1: o.line1, line2: o.line2, city: o.city, state: (o.state || '').toUpperCase(), zip: o.zip, country: 'US', residential: !!o.residential },
+      packages: linesOf(o).map((l) => ({ code: l.code, qty: intq(l.qty), length: n0(l.length), width: n0(l.width), height: n0(l.height), weight: n0(l.weight) })),
+      carrier_ids: [...S.carrierSel],
+    });
+    o.rates = (j.rates || []).slice(0, 12).map((r) => ({
+      carrier_id: r.carrier_id, carrier: r.carrier, carrier_name: r.carrier_name, service_code: r.service_code, service: r.service,
+      amount: r.amount, delivery_days: r.delivery_days, method: r.method, negotiated: !!r.negotiated,
+    }));
+    o.rate_errors = j.errors || [];
+    const prev = o.rate ? o.rates.find((r) => r.carrier_id === o.rate.carrier_id && r.service_code === o.rate.service_code) : null;
+    o.rate = prev || o.rates[0] || null;
+    o.rated_at = j.rated_at; o.rated_sig = sigOf(o);
+    o.rate_error = o.rates.length ? null : ('No rates: ' + ((j.errors || []).map((e) => e.message).join(' · ') || 'ShipStation returned none'));
+  } catch (e) {
+    o.rate_error = e.message;
+  }
+  o._rating = false;
+  markDirty(); renderOrder(o); refreshComputed();
+}
+async function rateAll() {
+  const list = S.quote.orders.filter((o) => o.mode === 'parcel');
+  $('btnRateAll').disabled = true;
+  for (let k = 0; k < list.length; k++) {
+    $('rateAllInfo').textContent = `Rating ${k + 1} of ${list.length}…`;
+    await rateOrder(list[k]);
+  }
+  $('rateAllInfo').textContent = `Rated ${list.length} order(s).`;
+  renderButtons();
+}
+
+// ─── events ─────────────────────────────────────────────────────────────────
+function orderOf(el) { const card = el.closest('.ord'); return card ? S.quote.orders.find((o) => o.uid === card.dataset.uid) : null; }
+function setPath(o, path, val) {
+  if (path.startsWith('ltl.')) o.ltl[path.slice(4)] = val; else o[path] = val;
+}
+
+$('orders').addEventListener('input', (ev) => {
+  const el = ev.target, o = orderOf(el); if (!o) return;
+  if (el.dataset.f && el.tagName !== 'SELECT' && el.type !== 'checkbox') {
+    let v = el.value;
+    if (el.type === 'number') v = v === '' ? 0 : Number(v);
+    if (el.dataset.f === 'state') v = String(v).toUpperCase();
+    setPath(o, el.dataset.f, v);
+    markDirty(); refreshComputed();
+  } else if (el.dataset.cf === 'qty') {
+    o.cartons[Number(el.dataset.cl)].qty = el.value === '' ? 0 : Number(el.value);
+    markDirty(); refreshComputed();
+    const sug = $('cs_' + o.uid); if (sug && o.mode === 'ltl') renderOrderKeepFocus(o, el);
+  }
+});
+$('orders').addEventListener('change', (ev) => {
+  const el = ev.target, o = orderOf(el); if (!o) return;
+  if (el.dataset.f === 'mode') {
+    o.mode = el.value;
+    if (o.mode === 'ltl') { const s = suggestedPallets(o); if (s) o.pallets = s; }
+    markDirty(); renderOrder(o); refreshComputed(); return;
+  }
+  if (el.dataset.f && el.type === 'checkbox') { setPath(o, el.dataset.f, el.checked); markDirty(); if (el.dataset.f === 'show_alt') renderOrder(o); refreshComputed(); return; }
+  if (el.dataset.f && el.tagName === 'SELECT') { setPath(o, el.dataset.f, el.value); markDirty(); refreshComputed(); return; }
+  if (el.dataset.cf === 'code') {
+    const l = o.cartons[Number(el.dataset.cl)];
+    l.code = el.value; refreshLineFromCatalog(l);
+    markDirty(); renderOrder(o); refreshComputed(); return;
+  }
+  if (el.dataset.act === 'pickrate') { o.rate = o.rates[Number(el.value)] || null; markDirty(); refreshComputed(); }
+});
+function renderOrderKeepFocus(o, el) {
+  const k = el.dataset.cl, pos = el.selectionStart;
+  renderOrder(o);
+  const again = document.querySelector(`.ord[data-uid="${o.uid}"] [data-cl="${k}"][data-cf="qty"]`);
+  if (again) { again.focus(); try { again.setSelectionRange(pos, pos); } catch (e) {} }
+}
+$('orders').addEventListener('click', (ev) => {
+  const b = ev.target.closest('button[data-act]'); if (!b) return;
+  const o = orderOf(b); if (!o) return;
+  const list = S.quote.orders, i = list.indexOf(o), act = b.dataset.act;
+  if (act === 'rate') { rateOrder(o); return; }
+  if (act === 'del') { if (!confirm(`Remove order #${i + 1} (${o.ref})?`)) return; list.splice(i, 1); }
+  else if (act === 'up' && i > 0) { list.splice(i, 1); list.splice(i - 1, 0, o); }
+  else if (act === 'down' && i < list.length - 1) { list.splice(i, 1); list.splice(i + 1, 0, o); }
+  else if (act === 'cadd') { const used = new Set(o.cartons.map((l) => l.code)); const f = activeCartons().find((c) => !used.has(c.code)) || activeCartons()[0]; o.cartons.push(cartonLine(f ? f.code : '', 1)); markDirty(); renderOrder(o); refreshComputed(); return; }
+  else if (act === 'cdel') { o.cartons.splice(Number(b.dataset.cl), 1); markDirty(); renderOrder(o); refreshComputed(); return; }
+  else return;
+  markDirty(); renderOrders(); refreshComputed();
+});
+
+$('extras').addEventListener('input', (ev) => {
+  const el = ev.target; if (el.dataset.x === undefined) return;
+  const x = S.quote.extras[Number(el.dataset.x)];
+  x[el.dataset.xf] = el.dataset.xf === 'amount' ? n0(el.value) : el.value;
+  markDirty(); refreshComputed();
+});
+$('extras').addEventListener('click', (ev) => {
+  const b = ev.target.closest('button[data-act="xdel"]'); if (!b) return;
+  S.quote.extras.splice(Number(b.dataset.x), 1); markDirty(); renderExtras(); refreshComputed();
+});
+$('btnAddExtra').onclick = () => {
+  S.quote.extras.push({ label: S.quote.lang === 'EN' ? 'Wholesale account setup' : 'Alta de cuenta mayorista', amount: 0 });
+  markDirty(); renderExtras(); refreshComputed();
+};
+
+$('tblPrep').addEventListener('input', (ev) => {
+  const el = ev.target; if (!el.dataset.pm) return;
+  S.rules[el.dataset.pm][el.dataset.pf] = r2(n0(el.value));
+  markDirty(); refreshComputed();
+});
+$('pTare').addEventListener('input', () => { S.tare = n0($('pTare').value); markDirty(); refreshComputed(); });
+$('btnResetPrep').onclick = () => {
+  S.rules = JSON.parse(JSON.stringify(S.ctx.default_prep)); S.tare = 45;
+  markDirty(); renderPrep(); refreshComputed();
+  msg('msgPrep', 'info', 'Rules reset to the client\'s contract rates for this quote. Save as client defaults to keep them.');
+};
+$('btnSaveProfile').onclick = async () => {
+  const b = $('btnSaveProfile'); b.disabled = true;
+  try {
+    const j = await api('POST', {
+      action: 'save_profile', client_id: S.ctx.client.id, markup_pct: $('pMarkup').value,
+      prep: S.rules, quote_valid_days: $('pDays').value, pallet_tare_lb: $('pTare').value, notes: $('pNotes').value,
+    });
+    const p = j.profile || {};
+    S.ctx.profile = { markup_pct: p.markup_pct == null ? null : Number(p.markup_pct), prep: JSON.parse(JSON.stringify(S.rules)), quote_valid_days: Number(p.quote_valid_days || 7), pallet_tare_lb: Number(p.pallet_tare_lb == null ? 45 : p.pallet_tare_lb), notes: p.notes || null, updated_by: p.updated_by || null };
+    S.ctx.markup.profile = S.ctx.profile.markup_pct;
+    S.ctx.markup.effective = S.ctx.profile.markup_pct != null ? S.ctx.profile.markup_pct : S.ctx.markup.client_default;
+    renderPrep(); renderQuoteHead();
+    msg('msgPrep', 'ok', 'Saved as this client\'s defaults for future quotes.');
+  } catch (e) { msg('msgPrep', 'err', e.message); }
+  finally { b.disabled = false; }
+};
+
+$('tblCartons').addEventListener('click', async (ev) => {
+  const b = ev.target.closest('button[data-act="saveCarton"]'); if (!b) return;
+  const tr = b.closest('tr'), id = tr.dataset.cid;
+  const val = (k) => { const el = tr.querySelector(`[data-k="${k}"]`); return el.type === 'checkbox' ? el.checked : el.value; };
+  const body = { action: 'save_carton', client_id: S.ctx.client.id, id: id || undefined };
+  ['code', 'label', 'short_label', 'units_per_carton', 'length_in', 'width_in', 'height_in', 'weight_lb', 'cartons_per_pallet', 'active'].forEach((k) => { body[k] = val(k); });
+  b.disabled = true;
+  try {
+    const j = await api('POST', body);
+    const c = j.carton, list = S.ctx.cartons, i = list.findIndex((x) => x.id === c.id);
+    const oldCode = i >= 0 ? list[i].code : null;
+    if (i >= 0) list[i] = c; else list.push(c);
+    let touched = 0;
+    S.quote.orders.forEach((o) => o.cartons.forEach((l) => {
+      if (l.code === c.code || (oldCode && l.code === oldCode)) { l.code = c.code; refreshLineFromCatalog(l); touched++; }
+    }));
+    renderCartons(); renderOrders(); refreshComputed();
+    msg('msgCartons', 'ok', `Carton ${c.code} saved.` + (touched ? ` Updated in ${touched} line(s) of the open quote — re-rate them.` : ''));
+  } catch (e) { msg('msgCartons', 'err', e.message); b.disabled = false; }
+});
+$('btnAddCarton').onclick = () => {
+  const tb = $('tblCartons').querySelector('tbody');
+  if (!(S.ctx.cartons || []).length) tb.innerHTML = '';
+  tb.insertAdjacentHTML('beforeend', cartonRowHtml({ active: true }));
+  tb.lastElementChild.querySelector('input').focus();
+};
+
+$('carriersBox').addEventListener('change', (ev) => {
+  const el = ev.target; if (!el.dataset.carrier) return;
+  if (el.checked) S.carrierSel.add(el.dataset.carrier); else S.carrierSel.delete(el.dataset.carrier);
+  saveCarrierSel(); $('carrierCount').textContent = `${S.carrierSel.size} selected`;
+});
+
+$('selClient').onchange = async () => {
+  if (S.dirty && S.quote && S.quote.orders.length && !confirm('The open quote has unsaved changes (kept in this browser). Switch client?')) {
+    $('selClient').value = S.ctx ? S.ctx.client.id : ''; return;
+  }
+  await selectClient($('selClient').value);
+};
+$('selSaved').onchange = async () => {
+  const id = $('selSaved').value; if (!id) return;
+  if (S.dirty && S.quote.orders.length && !confirm('Discard the unsaved changes of the open quote?')) { $('selSaved').value = S.quote.id || ''; return; }
+  await openQuote(id);
+};
+$('btnNew').onclick = () => {
+  if (S.dirty && S.quote.orders.length && !confirm('Start a new quote? Unsaved changes stay only in this browser backup.')) return;
+  S.rules = JSON.parse(JSON.stringify(S.ctx.profile ? S.ctx.profile.prep : S.ctx.default_prep));
+  S.tare = S.ctx.profile ? S.ctx.profile.pallet_tare_lb : 45;
+  S.quote = newQuote(); S.dirty = false; $('selSaved').value = ''; renderAll();
+};
+$('inRef').oninput = () => { S.quote.reference = $('inRef').value; markDirty(); refreshComputed(); };
+$('inLang').onchange = () => { S.quote.lang = $('inLang').value; markDirty(); renderEmailInputs(); refreshComputed(); };
+$('inMarkup').oninput = () => { S.quote.markup_pct = n0($('inMarkup').value); markDirty(); refreshComputed(); };
+$('inValid').onchange = () => { S.quote.valid_until = $('inValid').value; markDirty(); refreshComputed(); };
+[['mSubject', 'subject'], ['mGreeting', 'greeting'], ['mIntro', 'intro'], ['mAmber', 'amber'], ['mAsks', 'asks'], ['mSign', 'sign_name']].forEach(([id, k]) => {
+  $(id).oninput = () => { S.quote.meta[k] = $(id).value; markDirty(); refreshComputed(); };
+});
+$('mShowMarkup').onchange = () => { S.quote.meta.show_markup = $('mShowMarkup').checked; markDirty(); refreshComputed(); };
+
+$('btnAddOrder').onclick = () => {
+  const o = newOrder(); S.quote.orders.push(o); markDirty(); renderOrders(); refreshComputed();
+  const el = document.querySelector(`.ord[data-uid="${o.uid}"] [data-f="name"]`); if (el) el.focus();
+};
+$('btnPasteToggle').onclick = () => { $('pasteBox').classList.toggle('hide'); if (!$('pasteBox').classList.contains('hide')) $('pasteArea').focus(); };
+$('btnPasteCancel').onclick = () => $('pasteBox').classList.add('hide');
+$('btnPasteImport').onclick = importPaste;
+$('btnRateAll').onclick = rateAll;
+$('btnSave').onclick = saveQuote;
+$('btnCopyEmail').onclick = copyEmail;
+$('btnCopySubject').onclick = copySubject;
+$('btnMarkSent').onclick = () => setStatus('sent', 'Marked as sent.');
+$('btnMarkApproved').onclick = () => setStatus('approved', 'Marked approved. You can create the ShipStation orders now.');
+$('btnReopen').onclick = () => setStatus('draft', 'Back to draft — you can edit it again.');
+$('btnCancelQuote').onclick = () => { if (confirm(`Cancel ${S.quote.quote_code}?`)) setStatus('cancelled', 'Quote cancelled.'); };
+$('btnCreateOrders').onclick = createOrders;
+$('btnCsv').onclick = downloadCsv;
+window.addEventListener('beforeunload', (e) => { if (S.dirty && S.quote && S.quote.orders.length) { e.preventDefault(); e.returnValue = ''; } });
+
+boot();
+</script>
+</body>
+</html>
