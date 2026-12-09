@@ -356,6 +356,75 @@ function groupRows(validRows) {
   return orderSequence.map((num) => byOrder[num]);
 }
 
+// Alphabetic head of an order number: "WS4B235611" → "WS", "MBL-1099" → "MBL",
+// "#1099" → "". Short or numeric-only heads carry no signal.
+function orderPrefix(num) {
+  const m = String(num || '').trim().toUpperCase().match(/^[A-Z][A-Z0-9_-]*?(?=\d|$)/);
+  const p = m ? m[0].replace(/[-_]+$/, '') : '';
+  return p.length >= 2 ? p : '';
+}
+
+// Returns null when the batch is consistent with the selected client, or
+// { suspected_id, suspected_label, evidence[] } when it clearly belongs to
+// somebody else. "Clearly" = the other client has evidence AND the selected
+// client has none; mixed signals never block (a new client, a new SKU, or a
+// first upload has no history and must go through).
+async function detectClientMismatch(selectedId, validRows) {
+  const votes = new Map();      // client_id → { score, evidence: [] }
+  let selectedHits = 0;
+  const vote = (id, n, line) => {
+    if (!id) return;
+    if (id === selectedId) { selectedHits += n; return; }
+    const v = votes.get(id) || { score: 0, evidence: [] };
+    v.score += n; v.evidence.push(line); votes.set(id, v);
+  };
+
+  // (a) order-number prefixes seen before, last 180 days
+  const prefixes = Array.from(new Set(validRows.map((r) => orderPrefix(r.row.order_number)).filter(Boolean)));
+  const since = new Date(Date.now() - 180 * 86400000).toISOString();
+  for (const p of prefixes.slice(0, 5)) {
+    const res = await sbFetch(
+      `client_orders?order_number=ilike.${encodeURIComponent(p + '*')}&created_at=gte.${since}` +
+      `&select=client_id&limit=1000`
+    );
+    if (!res.ok) continue;
+    const counts = {};
+    for (const r of await res.json()) counts[r.client_id] = (counts[r.client_id] || 0) + 1;
+    for (const [id, n] of Object.entries(counts)) {
+      if (n >= 3) vote(id, n, `order numbers starting with "${p}" were filed under them ${n} times`);
+    }
+  }
+
+  // (b) SKUs with a known owner in wh_sku_clients
+  const skus = Array.from(new Set(validRows.map((r) => String(r.row.item_sku || '').trim()).filter(Boolean))).slice(0, 100);
+  if (skus.length) {
+    const list = skus.map((s) => `"${s.replace(/"/g, '\\"')}"`).join(',');
+    const res = await sbFetch(`wh_sku_clients?sku=in.(${encodeURIComponent(list)})&client_id=not.is.null&select=sku,client_id`);
+    if (res.ok) {
+      const bySku = {};
+      for (const r of await res.json()) (bySku[r.sku] = bySku[r.sku] || new Set()).add(r.client_id);
+      const owned = {};
+      for (const [sku, ids] of Object.entries(bySku)) {
+        if (ids.has(selectedId)) { selectedHits++; continue; }
+        for (const id of ids) (owned[id] = owned[id] || []).push(sku);
+      }
+      for (const [id, list2] of Object.entries(owned)) {
+        vote(id, list2.length * 5, `SKU${list2.length > 1 ? 's' : ''} ${list2.slice(0, 4).join(', ')}${list2.length > 4 ? '…' : ''} belong${list2.length > 1 ? '' : 's'} to them`);
+      }
+    }
+  }
+
+  if (selectedHits > 0 || votes.size === 0) return null;
+  const [bestId, best] = Array.from(votes.entries()).sort((a, b) => b[1].score - a[1].score)[0];
+  const cRes = await sbFetch(`fr_clients?id=eq.${bestId}&select=company,name,client_code`);
+  const c = cRes.ok ? ((await cRes.json())[0] || {}) : {};
+  return {
+    suspected_id: bestId,
+    suspected_label: c.company || c.name || c.client_code || bestId,
+    evidence: best.evidence,
+  };
+}
+
 async function sbFetch(path, opts = {}) {
   return fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
     ...opts,
@@ -488,6 +557,34 @@ exports.handler = async (event) => {
       };
     }
 
+    // 4b. CLIENT-MISMATCH GUARD (9-dec-2026). The confirm dialog of August
+    //     makes the operator READ the target client, but nothing checked the
+    //     CONTENT. When the internal account files for somebody else, look at
+    //     what the batch actually is: order-number prefixes this or another
+    //     client has used before, and SKUs that belong to a client in
+    //     wh_sku_clients. If the evidence points to another client and none
+    //     to the selected one, stop with 409 CLIENT_MISMATCH; the portal asks
+    //     again naming both clients and only resends with confirm_mismatch.
+    if (target.onBehalf && payload.confirm_mismatch !== true) {
+      const mismatch = await detectClientMismatch(client.id, validRows).catch((e) => {
+        console.warn('[bulk-create] mismatch check skipped:', e.message);
+        return null;
+      });
+      if (mismatch) {
+        return {
+          statusCode: 409,
+          headers,
+          body: JSON.stringify({
+            error: `These orders look like ${mismatch.suspected_label}'s, not ${clientLabel}'s.`,
+            code: 'CLIENT_MISMATCH',
+            selected: { id: client.id, label: clientLabel },
+            suspected: { id: mismatch.suspected_id, label: mismatch.suspected_label },
+            evidence: mismatch.evidence,
+          }),
+        };
+      }
+    }
+
     // 5. Group valid rows into orders by order_number.
     const orders = groupRows(validRows);
 
@@ -500,7 +597,10 @@ exports.handler = async (event) => {
         grp.order
       );
       // Audit stamp: who filed this, for whom, when. Only on internal writes.
-      if (target.onBehalf) orderRow.internal_notes = onBehalfStamp(portalUser);
+      if (target.onBehalf) {
+        orderRow.internal_notes = onBehalfStamp(portalUser) +
+          (payload.confirm_mismatch === true ? ' — operator overrode a CLIENT_MISMATCH warning' : '');
+      }
 
       const insertRes = await sbFetch('client_orders', {
         method: 'POST',
