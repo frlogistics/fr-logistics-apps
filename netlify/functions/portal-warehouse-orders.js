@@ -123,11 +123,14 @@ function orderToRows(order, clientName, csvDefaults) {
   //     better to leave it blank than to leak someone else's email.
   const customField1 = defaultFor(csvDefaults, 'Custom Field 1', clientName || '');
   const orderSource = defaultFor(csvDefaults, 'Order Source', 'FR-Logistics');
-  // Delivery Guard (23-nov-2026): the END CUSTOMER's email, when the client
-  // sent it (client_orders.recipient_email), wins over the client-level
-  // default — that is who has to receive "out for delivery / sign digitally".
-  const buyerEmail = (order.recipient_email && String(order.recipient_email).trim()) ||
-    defaultFor(csvDefaults, 'Buyer Email', '');
+  // Buyer Email (9-dec-2026): a client that agreed a fixed tracking inbox at
+  // onboarding (csv_defaults 'Buyer Email', today only MXS → their logistics
+  // inbox, which is what they asked to keep) ALWAYS gets it, even if an order
+  // carries an end-customer email. Clients without a fixed inbox use the end
+  // customer's email when the order has one (Delivery Guard, 23-nov-2026).
+  const fixedBuyerEmail = defaultFor(csvDefaults, 'Buyer Email', '');
+  const buyerEmail = fixedBuyerEmail ||
+    (order.recipient_email ? String(order.recipient_email).trim() : '');
 
   // Order-level values keyed by header name. Anything not set -> '' .
   const base = {
