@@ -334,6 +334,16 @@ function classifyTracking(t) {
 
   if (/return(ed|ing)? to (the )?(sender|shipper)|returning to shipper|rts\b/.test(text)) return 'return_to_sender';
   if (/apartment|suite|unit number|address (is )?(incorrect|incomplete|insufficient|invalid)|bad address|address correction|incorrect address/.test(text)) return 'address';
+  // A package that is delivered is judged on its CURRENT reading only: older
+  // events ("Delivered to UPS Access Point" two scans back) must not turn a
+  // later home delivery into a case (10-dec-2026: 4 false cases this way).
+  if (code === 'DE') {
+    const head = [t.status_description, t.carrier_status_description, (t.events || [])[0] && t.events[0].description]
+      .filter(Boolean).join(' | ').toLowerCase();
+    if (/picked up by (the )?customer|customer picked up/.test(head)) return null;
+    if (/access point|ups location|available for pick ?up|awaiting customer pick ?up|held for (customer )?pick ?up|ready for (customer )?pick ?up/.test(head)) return 'access_point';
+    return null;
+  }
   if (/access point|awaiting customer pick ?up|held for (customer )?pick ?up|ready for (customer )?pick ?up/.test(text)) {
     // "picked up by customer" at an Access Point is a delivery, not a case
     if (/picked up by (the )?customer|customer picked up/.test(text)) return null;
