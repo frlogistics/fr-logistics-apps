@@ -62,6 +62,30 @@
     .res-det{font-size:12px;color:var(--g3);background:rgba(255,255,255,.7);border-radius:8px;padding:10px 13px;line-height:1.6}
     .res-warn{font-size:11.5px;color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:9px 12px;line-height:1.5;display:none}
     .res-warn.on{display:block}
+    .fit-card{margin-top:24px}
+    .fit-grid{display:grid;grid-template-columns:minmax(280px,380px) 1fr;gap:24px}
+    @media(max-width:860px){.fit-grid{grid-template-columns:1fr}}
+    .fit-opts{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:#334155}
+    .fit-opts label{display:flex;align-items:center;gap:6px;cursor:pointer}
+    .fld textarea{font-family:'DM Sans',sans-serif;width:100%;border:1px solid #cbd5e1;border-radius:8px;padding:9px 12px;font-size:13px;resize:vertical;min-height:54px;outline:none}
+    .fld textarea:focus{border-color:var(--g2);box-shadow:0 0 0 3px rgba(22,163,74,.1)}
+    .fit-empty{border:1.5px dashed var(--border);border-radius:12px;padding:30px;text-align:center;color:var(--muted);font-size:13px}
+    .fit-rec{display:flex;gap:18px;align-items:flex-start;flex-wrap:wrap}
+    .fit-big{font-family:'Syne',sans-serif;font-size:34px;font-weight:800;color:var(--gdk);line-height:1}
+    .fit-sub{font-size:12px;color:var(--g3);margin-top:4px}
+    .fit-steps{margin:0;padding-left:20px;font-size:13px;color:#0f172a;line-height:1.6}
+    .fit-tbl{width:100%;border-collapse:collapse;font-size:12px}
+    .fit-tbl th{background:#065f46;color:#fff;text-align:left;padding:7px 9px;font-weight:600}
+    .fit-tbl td{padding:7px 9px;border-bottom:1px solid var(--border)}
+    .fit-tbl tr.rec td{background:var(--gmd);font-weight:600}
+    .fit-tbl tr.no td{color:#94a3b8}
+    .fit-tag{display:inline-block;font-size:10px;font-weight:700;letter-spacing:.4px;padding:2px 8px;border-radius:999px;background:var(--glt);border:1px solid var(--gbr);color:var(--g3)}
+    .fit-ai{background:#0f172a;color:#e2e8f0;border-radius:12px;padding:16px 18px}
+    .fit-ai h4{font-family:'Syne',sans-serif;font-size:13px;color:#86efac;margin-bottom:8px;letter-spacing:.3px}
+    .fit-ai .fit-steps{color:#e2e8f0}
+    .fit-ai .meta{font-size:11px;color:#94a3b8;margin-top:10px}
+    .spin{width:16px;height:16px;border:2px solid rgba(255,255,255,.5);border-top-color:#fff;border-radius:50%;animation:sp .7s linear infinite}
+    @keyframes sp{to{transform:rotate(360deg)}}
     .pg-foot{text-align:center;padding:24px 0 10px;font-size:11px;color:#94a3b8}
     .pg-foot small{color:#cbd5e1;margin-top:4px;display:block;font-size:10px}
   </style>
@@ -204,6 +228,48 @@
       </div>
     </div>
 
+  </div>
+
+  <!-- BOX FIT ADVISOR -->
+  <div class="card fit-card">
+    <div class="card-head">
+      <div class="card-type">Shipping / Packing</div>
+      <div class="card-title"><div class="card-icon">&#x1F4E6;</div>Box Fit Advisor <span class="fit-tag">AI</span></div>
+      <div class="card-desc">Enter the item size and quantity. The exact fit is computed against our packaging catalog (BOX 1&ndash;6, POLY 1&ndash;3), then AI picks the box and tells you how to place the items.</div>
+    </div>
+    <div class="card-body">
+      <div class="fit-grid">
+        <div style="display:flex;flex-direction:column;gap:14px">
+          <div class="usel">
+            <label>Unit system</label>
+            <select id="fUnit" onchange="fUnitCh()">
+              <option value="in">Inches (in)</option>
+              <option value="cm">Centimeters (cm)</option>
+            </select>
+          </div>
+          <div>
+            <div class="sec-label">Item Dimensions</div>
+            <div class="dg">
+              <div class="fld"><label>Length <span class="fU">(in)</span></label><input id="fL" type="number" min="0.01" step="0.01" placeholder="e.g. 8"></div>
+              <div class="fld"><label>Width <span class="fU">(in)</span></label><input id="fW" type="number" min="0.01" step="0.01" placeholder="e.g. 6"></div>
+              <div class="fld"><label>Height <span class="fU">(in)</span></label><input id="fH" type="number" min="0.01" step="0.01" placeholder="e.g. 3"></div>
+            </div>
+          </div>
+          <div class="dg" style="grid-template-columns:1fr 1fr">
+            <div class="fld"><label>Units in the shipment</label><input id="fQ" type="number" min="1" step="1" value="1"></div>
+            <div class="fld"><label>Weight per unit (lb)</label><input id="fWt" type="number" min="0" step="0.1" placeholder="optional"></div>
+          </div>
+          <div class="fit-opts">
+            <label><input type="checkbox" id="fFrag"> Fragile</label>
+            <label><input type="checkbox" id="fLiq"> Liquid</label>
+          </div>
+          <div class="fld"><label>Notes for the AI (optional)</label><textarea id="fNotes" maxlength="300" placeholder="e.g. glass bottle, must stay upright"></textarea></div>
+          <button class="btn" id="fBtn" onclick="doFit()">&#x2728; Suggest Box &amp; Packing</button>
+          <div class="err" id="fErr"></div>
+        </div>
+        <div id="fOut"><div class="fit-empty">The recommended box, a top view of how the items sit inside, and the packing steps will appear here.</div></div>
+      </div>
+    </div>
   </div>
   <div class="pg-foot">
     FR-Logistics &middot; 10893 NW 17th Street, Unit 121, Miami, FL 33172 &middot; (786) 300-1443 &middot; <a href="/cdn-cgi/l/email-protection" class="__cf_email__" data-cfemail="375e5951587751451a5b58505e44435e544419595243">[email&#160;protected]</a> &middot; www.fr-logistics.net
@@ -374,6 +440,75 @@ function drawRack(f,pL,pW,pH,rckH){
   ctx.fillText('PALLET',M+3,M+rckH*sy+10);
   ctx.fillStyle='#065f46'; ctx.font='bold 9px sans-serif';
   ctx.fillText('x '+f.fW+' deep',W-58,H-2);
+}
+
+/* ───── Box Fit Advisor ───── */
+var FIT_API='/.netlify/functions/box-fit';
+function esc(t){return String(t==null?'':t).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+function fUnitCh(){var s=g('fUnit').value==='cm'?'(cm)':'(in)';document.querySelectorAll('.fU').forEach(function(e){e.textContent=s})}
+function inch(v){return fr(v)+'"'}
+function doFit(){
+  var err=g('fErr'); err.classList.remove('on');
+  var body={unit:g('fUnit').value,l:parseFloat(g('fL').value),w:parseFloat(g('fW').value),h:parseFloat(g('fH').value),
+    qty:parseInt(g('fQ').value,10)||1,weight_lb:parseFloat(g('fWt').value)||null,fragile:g('fFrag').checked,liquid:g('fLiq').checked,notes:g('fNotes').value.trim()};
+  if(!(body.l>0&&body.w>0&&body.h>0)){err.textContent='Enter length, width and height greater than zero.';err.classList.add('on');return}
+  var btn=g('fBtn'); btn.disabled=true; btn.innerHTML='<span class="spin"></span> Working out the fit…';
+  g('fOut').innerHTML='<div class="fit-empty">Computing the fit and asking the AI for packing steps…</div>';
+  fetch(FIT_API,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+    .then(function(r){return r.json().then(function(j){if(!r.ok)throw new Error(j.error||('HTTP '+r.status));return j})})
+    .then(renderFit)
+    .catch(function(e){err.textContent=e.message;err.classList.add('on');g('fOut').innerHTML='<div class="fit-empty">No result.</div>'})
+    .then(function(){btn.disabled=false;btn.innerHTML='&#x2728; Suggest Box &amp; Packing'});
+}
+function renderFit(d){
+  var o=g('fOut'), rec=d.recommended, a=d.advice, h='';
+  var it=d.item;
+  if(!rec){
+    h+='<div class="res on" style="background:#fffbeb;border-color:#fde68a"><div class="res-lbl" style="color:#92400e">No single box fits</div><div style="font-size:14px;color:#92400e">'+esc(d.message)+'</div></div>';
+  } else {
+    var ar=rec.arrangement;
+    h+='<div class="res on"><div class="res-lbl">Recommended</div><div class="fit-rec"><div><div class="fit-big">'+esc(rec.label)+'</div>'+
+      '<div class="fit-sub">Inside: '+rec.inner.map(inch).join(' × ')+(rec.kind==='poly'?' (polymailer)':'')+'</div></div>'+
+      '<div class="bkdn" style="flex:1;min-width:240px"><div class="bc"><div class="bc-v">'+ar.across_length+'</div><div class="bc-l">Along length</div></div>'+
+      '<div class="bc"><div class="bc-v">'+ar.across_width+'</div><div class="bc-l">Along width</div></div>'+
+      '<div class="bc"><div class="bc-v">'+ar.layers+'</div><div class="bc-l">Layers</div></div></div></div>'+
+      '<div class="viz-wrap"><canvas id="fCv" width="420" height="220" style="border-radius:8px"></canvas></div>'+
+      '<div class="res-det">Item '+[it.l,it.w,it.h].map(inch).join(' × ')+' · placed '+esc(ar.position)+' as '+ar.item_as_placed.map(inch).join(' × ')+
+      '. Holds up to <b>'+rec.capacity+'</b> unit(s); you need '+d.qty+'.'+(rec.fill_pct!=null?' Fill: '+rec.fill_pct+'%.':'')+
+      ' Allowance: '+inch(d.padding_in)+' per side'+(d.fragile?' for bubble wrap':'')+'.</div></div>';
+  }
+  if(a){
+    h+='<div class="fit-ai" style="margin-top:14px"><h4>&#x2728; HOW TO PACK IT</h4><div style="font-size:13px;margin-bottom:8px">'+esc(a.reason||'')+'</div>'+
+      '<ol class="fit-steps">'+(a.steps||[]).map(function(x){return '<li>'+esc(x)+'</li>'}).join('')+'</ol>'+
+      (a.void_fill?'<div style="font-size:12.5px;margin-top:8px"><b>Void fill:</b> '+esc(a.void_fill)+'</div>':'')+
+      ((a.warnings||[]).length?'<div style="font-size:12.5px;margin-top:6px;color:#fcd34d">&#9888; '+a.warnings.map(esc).join('<br>&#9888; ')+'</div>':'')+
+      '<div class="meta">AI suggestion ('+esc(a._model||'')+') · the fit itself is computed exactly from the box sizes.</div></div>';
+  }
+  if(d.ai_error) h+='<div class="res-warn on" style="margin-top:10px">'+esc(d.ai_error)+'</div>';
+  var rows=(d.options||[]).slice().sort(function(x,y){return x.volume_in3-y.volume_in3}).map(function(x){
+    var cls=rec&&x.code===rec.code?'rec':(x.capacity?'':'no');
+    return '<tr class="'+cls+'"><td>'+esc(x.label)+'</td><td>'+x.inner.map(fr).join(' × ')+'</td><td>'+(x.capacity||'—')+'</td><td>'+(x.capacity?(x.fits_qty?'Yes':x.boxes_needed+' boxes'):esc(x.excluded_reason||'No'))+'</td><td>'+(x.fill_pct!=null?x.fill_pct+'%':'—')+'</td></tr>';
+  }).join('');
+  h+='<div style="margin-top:14px"><div class="sec-label">All packaging options</div><table class="fit-tbl"><tr><th>Packaging</th><th>Inside (in)</th><th>Holds</th><th>Fits '+d.qty+'?</th><th>Fill</th></tr>'+rows+'</table></div>';
+  o.innerHTML=h;
+  if(rec) drawFit(rec);
+}
+function drawFit(rec){
+  var cv=g('fCv'); if(!cv) return; var ctx=cv.getContext('2d'), W=cv.width, H=cv.height, M=18;
+  var bl=rec.inner[0], bw=rec.inner[1], ar=rec.arrangement;
+  var s=Math.min((W-M*2)/bl,(H-M*2-14)/bw), ox=(W-bl*s)/2, oy=M;
+  ctx.clearRect(0,0,W,H);
+  ctx.fillStyle='#f0fdf4'; ctx.strokeStyle='#0ea55f'; ctx.lineWidth=2;
+  ctx.beginPath(); ctx.roundRect(ox,oy,bl*s,bw*s,5); ctx.fill(); ctx.stroke();
+  ctx.fillStyle='#065f46'; ctx.font='bold 9px sans-serif'; ctx.fillText(rec.label+' (top view) · '+fr(bl)+'" × '+fr(bw)+'"',ox+2,oy-5);
+  var iw=ar.item_as_placed[0]*s, ih=ar.item_as_placed[1]*s;
+  var gx=ox+(bl*s-ar.across_length*iw)/2, gy=oy+(bw*s-ar.across_width*ih)/2;
+  for(var r=0;r<ar.across_width;r++) for(var c=0;c<ar.across_length;c++){
+    ctx.fillStyle=(r+c)%2===0?'#22c55e':'#4ade80'; ctx.strokeStyle='#fff'; ctx.lineWidth=1;
+    ctx.beginPath(); ctx.roundRect(gx+c*iw+1,gy+r*ih+1,iw-2,ih-2,2); ctx.fill(); ctx.stroke();
+  }
+  ctx.fillStyle='#065f46'; ctx.font='bold 10px sans-serif';
+  ctx.fillText('× '+ar.layers+' layer'+(ar.layers!==1?'s':'')+' · '+ar.position,ox,H-4);
 }
 </script>
 </body>
