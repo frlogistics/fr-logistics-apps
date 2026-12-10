@@ -405,12 +405,12 @@
         <div>
           <label>Carrier</label>
           <select id="carrier"></select>
-          <div class="hint">Auto-sugerido por patrón (TBA/1Z/22 dígitos...). Puedes cambiarlo.</div>
+          <div class="hint">Auto-suggested by pattern (TBA/1Z/22 digits...). You can change it.</div>
         </div>
         <div>
           <label>Type</label>
           <select id="type"></select>
-          <div class="hint">Para esta app, normalmente será RMA (Returns).</div>
+          <div class="hint">For this app it is usually RMA (Returns).</div>
         </div>
       </div>
 
@@ -423,7 +423,7 @@
       <div class="btns">
         <button class="primary" id="saveBtn">Save RMA inbound</button>
         <button id="goLabelBtn">Go to Label / Print</button>
-        <button class="danger" id="wipeBtn" title="Borra toda la data local">Wipe local data</button>
+        <button class="danger" id="wipeBtn" title="Deletes all local data">Wipe local data</button>
       </div>
 
       <div id="status" class="status">Listo.</div>
@@ -434,7 +434,7 @@
     <div class="card">
       <h2>Consulta + Export</h2>
 
-      <h3>Consulta por Tracking</h3>
+      <h3>Search by Tracking</h3>
       <div class="row">
         <div>
           <label>Scan / Enter tracking</label>
@@ -447,7 +447,7 @@
 
       <div id="qResult"></div>
 
-      <h3 style="margin-top:16px;">Tabla rápida</h3>
+      <h3 style="margin-top:16px;">Quick table</h3>
       <div class="row">
         <div>
           <label>Search tracking</label>
@@ -465,7 +465,7 @@
         <button id="refreshBtn">Refresh table</button>
       </div>
 
-      <div class="hint tools">Excel se genera con SheetJS (CDN). Si lo quieres offline, puedo dejarte una versión sin internet.</div>
+      <div class="hint tools">Excel is generated with SheetJS (CDN); it needs internet access.</div>
 
       <div class="tableWrap">
         <table id="tbl">
@@ -500,7 +500,7 @@
         <div>
           <label>Tracking to print</label>
           <input id="labelTracking" class="mono" placeholder="Pega tracking y Enter" />
-          <div class="hint">Tip: usa el botón Print en la tabla o consulta para cargar automáticamente.</div>
+          <div class="hint">Tip: use the Print button in the table, or search, to load it automatically.</div>
         </div>
         <div>
           <label>Last saved</label>

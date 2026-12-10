@@ -111,7 +111,7 @@ export default async function handler(req) {
       // Asi se corta el loop 305 <-> 786 sin volver invisible el mensaje.
       const isInternal = FR_OWN_NUMBERS.has(String(from || "").replace(/[^0-9]/g, ""));
       if (isInternal) {
-        console.log("[webhook] Numero propio (se guarda, no se enruta): " + from);
+        console.log("[webhook] Own number (saved, not routed): " + from);
       }
 
       const id   = msg.id;
@@ -309,7 +309,7 @@ async function routeToAgent(messages) {
   for (const msg of messages) {
     try {
       if (await isOptedOut(msg.from)) {
-        console.log('[webhook] ' + msg.from + ' esta en baja (wa_optouts) — no se enruta al agente');
+        console.log('[webhook] ' + msg.from + ' is opted out (wa_optouts) — not routed to the agent');
         continue;
       }
       eligible.push(msg);
@@ -689,7 +689,7 @@ async function sendText(toNumber, bodyText) {
   const token   = process.env.WHATSAPP_TOKEN;
   const phoneId = process.env.WHATSAPP_PHONE_ID;
   if (!token || !phoneId) {
-    console.error("[webhook] sendText: falta WHATSAPP_TOKEN / WHATSAPP_PHONE_ID");
+    console.error("[webhook] sendText: missing WHATSAPP_TOKEN / WHATSAPP_PHONE_ID");
     return;
   }
   try {

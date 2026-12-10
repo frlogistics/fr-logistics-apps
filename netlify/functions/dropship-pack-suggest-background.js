@@ -164,7 +164,7 @@ async function lookupProduct(content) {
         out._searches = searches;
         if (!useSearch) {
           out.confidence = Math.min(Number(out.confidence) || 0, NO_WEB_CONFIDENCE_CAP);
-          out.why = `${out.why || ''} (estimado sin búsqueda web)`.trim();
+          out.why = `${out.why || ''} (estimated without web search)`.trim();
         }
         return out;
       } catch (e) {

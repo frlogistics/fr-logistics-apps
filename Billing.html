@@ -507,8 +507,8 @@ function updateScopeHint() {
   const h = g('invScopeHint');
   if (!h) return;
   h.innerHTML = isLabelsOnly()
-    ? '&#127991;&#65039; Solo etiquetas de envío + returns (labels/pickups). Inbound, RMA, P&amp;P, storage y Services Log quedan para la factura de fin de mes.'
-    : 'Factura completa. Usa el período del día 1 al fin de mes: así incluye el P&amp;P de las órdenes cuya etiqueta se cobró el 15.';
+    ? '&#127991;&#65039; Shipping labels + returns (labels/pickups) only. Inbound, RMA, P&amp;P, storage and Services Log go on the month-end invoice.'
+    : 'Full invoice. Use the period from the 1st to month end so it includes the P&amp;P of orders whose label was billed on the 15th.';
 }
 
 function onScopeChange() {
@@ -802,7 +802,7 @@ function getBillingLines(client) {
     {cat:'Fulfillment', id:'pick_pack_sm',  name:'Pick & Pack — Small (≤1.5 lb)',     sku:'FUL_PP_SM',  unit:'orders', rate:r.pick_pack_sm||0, qty:0, auto:true,  tip:'Auto from ShipStation — orders ≤1.5 lb', optional:true},
     {cat:'Fulfillment', id:'pick_pack_st',  name:'Pick & Pack — Standard (1.5–3 lb)', sku:'FUL_PP_STD', unit:'orders', rate:r.pick_pack_st||0, qty:0, auto:true,  tip:'Auto from ShipStation — orders 1.5–3 lb', optional:true},
     {cat:'Fulfillment', id:'pick_pack_ov',  name:'Pick & Pack — Oversized (>3 lb)',   sku:'FUL_PP_OVS', unit:'orders', rate:r.pick_pack_ov||0, qty:0, auto:true,  tip:'Auto from ShipStation — orders >3 lb', optional:true},
-    {cat:'Fulfillment', id:'pick_pack_add', name:'Pick & Pack — Additional Item', sku:'FUL_PP_ADD', unit:'items', rate:r.pick_pack_add||0, qty:0, auto:false, tip:'2do artículo en adelante dentro de la misma orden', optional:true},
+    {cat:'Fulfillment', id:'pick_pack_add', name:'Pick & Pack — Additional Item', sku:'FUL_PP_ADD', unit:'items', rate:r.pick_pack_add||0, qty:0, auto:false, tip:'2nd item onward within the same order', optional:true},
     {cat:'Fulfillment', id:'boxing',        name:'Boxing / Collating Units',   sku:'PRP_BOXING', unit:'units', rate:r.boxing||0,     qty:0, auto:false, tip:'Enter total units boxed/collated'},
     {cat:'Fulfillment', id:'sorting',       name:'Sorting (per unit)',         sku:'PRP_SORT_UNIT', unit:'units', rate:r.sorting||0,  qty:0, auto:false, tip:'Fine sorting per unit', optional:true},
     {cat:'Fulfillment', id:'sorting_box',   name:'Categorizing (per box)',     sku:'PRP_SORT_BOX',  unit:'boxes', rate:r.sorting_box||0, qty:0, auto:false, tip:'Bulk categorization per box', optional:true},
@@ -816,7 +816,7 @@ function getBillingLines(client) {
     {cat:'Prep Services', id:'bubble_wrap',      name:'Bubble Wrap Protection',         sku:'PRP_BUBBLE',    unit:'units',   rate:r.bubble_wrap||0,      qty:0, auto:false, tip:'Enter units bubble-wrapped', optional:true},
     {cat:'Prep Services', id:'kitting',          name:'Kitting & Bundling (per unit)',  sku:'PRP_KIT',       unit:'units',   rate:r.kitting||0,          qty:0, auto:false, tip:'Enter units kitted/bundled (2 components)'},
     {cat:'Prep Services', id:'complex_bundle',   name:'Complex Bundle (3+ components)', sku:'PRP_BUNDLE',    unit:'bundles', rate:r.complex_bundle||0,   qty:0, auto:false, tip:'Bundles with 3+ components', optional:true},
-    {cat:'Prep Services', id:'de_kitting',       name:'De-Kitting / Bundle Breakdown',  sku:'PRP_DEKIT',     unit:'bundles', rate:r.de_kitting||0,       qty:0, auto:false, tip:'Apertura de multipack. Poly, ROL y FNSKU por unidad resultante se facturan aparte', optional:true},
+    {cat:'Prep Services', id:'de_kitting',       name:'De-Kitting / Bundle Breakdown',  sku:'PRP_DEKIT',     unit:'bundles', rate:r.de_kitting||0,       qty:0, auto:false, tip:'Opening a multipack. Poly, ROL and FNSKU per resulting unit are billed separately', optional:true},
     {cat:'Prep Services', id:'palletizing',      name:'Palletizing Labor',              sku:'PRP_PALLETIZE', unit:'pallets', rate:r.palletizing||0,      qty:0, auto:false, tip:'Enter pallets palletized'},
     {cat:'Prep Services', id:'stretch_wrap',     name:'Stretch Wrapping',               sku:'PRP_STRETCH',   unit:'pallets', rate:r.stretch_wrap||0,     qty:0, auto:false, tip:'Enter pallets stretch-wrapped'},
     {cat:'Prep Services', id:'pal_repack',       name:'Pallet Repacking & Labeling',    sku:'PRP_PALREPACK', unit:'pallets', rate:r.pal_repack||0,       qty:0, auto:false, tip:'Repack + label pallet for carrier', optional:true},
@@ -945,15 +945,15 @@ async function loadBilling() {
       const notes = [];
       if (d.billed && d.billed.count > 0) notes.push(`${d.billed.count} ya facturado(s)`);
       if ((d.notFound || []).length) {
-        notes.push(`${d.notFound.length} sin envío en el período: ${d.notFound.slice(0, 15).join(', ')}${d.notFound.length > 15 ? '…' : ''}`);
+        notes.push(`${d.notFound.length} with no shipment in the period: ${d.notFound.slice(0, 15).join(', ')}${d.notFound.length > 15 ? '…' : ''}`);
       }
       if ((d.billedOtherClient || []).length) {
         notes.push(`${d.billedOtherClient.length} ya facturada(s) a OTRO cliente (excluidas): ` +
           d.billedOtherClient.slice(0, 10).map(x => `${x.order_number} → ${x.client}`).join(', '));
       }
       const extra = notes.length ? `<br><span style="color:#92400e">⚠️ ${notes.join(' · ')}</span>` : '';
-      ssStatus = `✅ ShipStation CSV (${_csvFile}): <b>${d.ordersMatched}/${d.ordersRequested}</b> órdenes encontradas · ` +
-                 `<b>${ordersCount}</b> por facturar · Carrier: <b>${fc(carrierCost)}</b>${extra}`;
+      ssStatus = `✅ ShipStation CSV (${_csvFile}): <b>${d.ordersMatched}/${d.ordersRequested}</b> orders found · ` +
+                 `<b>${ordersCount}</b> to bill · Carrier: <b>${fc(carrierCost)}</b>${extra}`;
     } catch (e) {
       ssStatus = `⚠️ ShipStation (CSV) error: ${e.message}`;
     }
@@ -1398,9 +1398,9 @@ async function loadBilling() {
   const _isCasilleroClient = Array.isArray(_services) && _services.includes('Dropship');
   let mixWarn = '';
   if (_casillero > 0 && _fulfil > 0) {
-    mixWarn = `<br>\u26a0\ufe0f <b>Casillero + Fulfillment en la misma factura.</b> Verifica que no sea la misma mercanc\u00eda cobrada dos veces (DS_CONSOL ya incluye pick, empaque y etiqueta).`;
+    mixWarn = `<br>\u26a0\ufe0f <b>Casillero + Fulfillment on the same invoice.</b> Make sure the same goods are not billed twice (DS_CONSOL already includes pick, packing and label).`;
   } else if (_casillero > 0 && !_isCasilleroClient) {
-    mixWarn = `<br>\u26a0\ufe0f Hay l\u00edneas de Casillero con cantidad, pero <b>${_client.displayName}</b> no tiene el servicio "Dropship" en su ficha. Rev\u00edsalo en Clients \u2192 Edit.`;
+    mixWarn = `<br>\u26a0\ufe0f There are Casillero lines with quantity, but <b>${_client.displayName}</b> does not have the "Dropship" service on its record. Check it in Clients \u2192 Edit.`;
   }
 
   // ── Services Log guards (2026-09-21) ──────────────────────────────────────
@@ -1414,10 +1414,10 @@ async function loadBilling() {
     svcWarn += `<br>\ud83d\udce6 <b>B2B:</b> ${b2bMatched.length} order(s) billed via Services Log and excluded from Pick &amp; Pack: <b>${b2bMatched.join(', ')}</b> (label cost still included).`;
   }
   if (b2bUnmatched.length) {
-    svcWarn += `<br>\u26a0\ufe0f <b>B2B sin enlazar:</b> Retail Distribution en el Services Log con referencia <b>${b2bUnmatched.join(' · ')}</b> no coincide con ninguna orden de ShipStation del per\u00edodo — el Pick &amp; Pack NO se ajust\u00f3. Revisa el n\u00famero de orden en la referencia o resta la orden a mano.`;
+    svcWarn += `<br>\u26a0\ufe0f <b>Unlinked B2B:</b> Retail Distribution in the Services Log with reference <b>${b2bUnmatched.join(' · ')}</b> does not match any ShipStation order in the period — Pick &amp; Pack was NOT adjusted. Check the order number in the reference or subtract the order by hand.`;
   }
   if (_orphanCodes.length) {
-    svcWarn += `<br>\u26a0\ufe0f <b>Services Log sin l\u00ednea de factura:</b> ${_orphanCodes.join(', ')} — no se est\u00e1n cobrando. Usa Custom / Other Charges o av\u00edsame para mapear el c\u00f3digo.`;
+    svcWarn += `<br>\u26a0\ufe0f <b>Services Log with no invoice line:</b> ${_orphanCodes.join(', ')} — they are not being billed. Use Custom / Other Charges or ask to have the code mapped.`;
   }
 
   let scopeLbl = '';
@@ -1425,11 +1425,11 @@ async function loadBilling() {
     scopeLbl = `<br>\ud83c\udff7\ufe0f <b>Mid-month — solo etiquetas.</b> ` +
       (deferred.length
         ? `Quedan para fin de mes: ${deferred.join(' · ')}.`
-        : 'No hay otros cargos pendientes en el período.');
+        : 'No other pending charges in the period.');
   } else if (ppPendingMid > 0) {
-    scopeLbl = `<br>\ud83d\udce6 <b>${ppPendingMid}</b> orden(es) con etiqueta cobrada el 15` +
+    scopeLbl = `<br>\ud83d\udce6 <b>${ppPendingMid}</b> order(s) with the label billed on the 15th` +
       (labelOnlyInfo ? ` (carrier ${fc(labelOnlyInfo.carrierCost)})` : '') +
-      ` — se cobra ahora solo su Pick &amp; Pack (incluido en los tiers).`;
+      ` — only their Pick &amp; Pack is billed now (included in the tiers).`;
   }
   const fullStatus = `${ssStatus}${scopeLbl}<br>Inbound: <b>${inboundCount}</b> · RMA: <b>${rmaCount}</b> · Drop-Ship: <b>${dropCount}</b>${outLbl}${slLbl}${rtnLbl}${wmsLbl}${mixWarn}${svcWarn}`;
   setStatus(fullStatus, ordersCount > 0 || inboundCount > 0 || rmaCount > 0 || dropCount > 0 || outboundCount > 0 || returnsData.labelCount > 0 ? 'ok' : 'warn');
@@ -1575,10 +1575,10 @@ function checkZeroRates() {
     `<li><b>${l.name}</b> — ${l.qty} ${l.unit} sin tarifa (SKU <code>${l.sku}</code>)</li>`
   ).join('');
   box.innerHTML =
-    `<b>&#9888; Revisa antes de facturar — ${bad.length} línea(s) con cantidad y tarifa $0.00</b>` +
+    `<b>&#9888; Check before invoicing — ${bad.length} line(s) with quantity and a $0.00 rate</b>` +
     `<ul style="margin:6px 0 0 18px;padding:0">${rows}</ul>` +
-    `<div style="margin-top:6px">Si el servicio se prestó, esas líneas no se están cobrando. ` +
-    `Verifica el rate card del cliente o el código de servicio en el catálogo.</div>`;
+    `<div style="margin-top:6px">If the service was provided, those lines are not being billed. ` +
+    `Check the client rate card or the service code in the catalog.</div>`;
   box.style.display = 'block';
 }
 
@@ -1859,9 +1859,9 @@ function genCSV() {
   if (unmapped.length) {
     const detalle = unmapped.map(l => `  • ${l.name} (${l.sku})`).join('\n');
     const seguir = confirm(
-      `${unmapped.length} línea(s) no tienen producto de QuickBooks asignado:\n\n${detalle}\n\n` +
-      `Si importas así, QBO va a crear productos nuevos con esos nombres.\n\n` +
-      `¿Exportar de todas formas?`
+      `${unmapped.length} line(s) have no QuickBooks product assigned:\n\n${detalle}\n\n` +
+      `If you import like this, QBO will create new products with those names.\n\n` +
+      `Export anyway?`
     );
     if (!seguir) return;
   }
@@ -2246,8 +2246,8 @@ function onSsCsvPicked(input) {
     _csvFile   = file.name;
     const b = g('ssCsvBadge');
     b.style.display = 'inline-flex';
-    b.innerHTML = `&#128196; CSV: <b>${nums.length}</b> órdenes · ${file.name.replace(/</g, '&lt;')} ` +
-      `<a href="#" onclick="clearCsvOrders();return false" style="color:#b91c1c;text-decoration:none;font-weight:800" title="Quitar CSV y volver a Store/CF1">&#10005;</a>`;
+    b.innerHTML = `&#128196; CSV: <b>${nums.length}</b> orders · ${file.name.replace(/</g, '&lt;')} ` +
+      `<a href="#" onclick="clearCsvOrders();return false" style="color:#b91c1c;text-decoration:none;font-weight:800" title="Remove CSV and go back to Store/CF1">&#10005;</a>`;
     loadBilling();
   };
   reader.readAsText(file);

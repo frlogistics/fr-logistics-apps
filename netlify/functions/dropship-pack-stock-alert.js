@@ -243,7 +243,7 @@ export default async function handler(req) {
   if (await isScheduledCall(req)) {
     const t = miamiClock();
     if (!([7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18].includes(t.hour) && [1, 2, 3, 4, 5, 6].includes(t.weekday))) {
-      console.log(`[dropship-pack-stock-alert] ${t.hour}:${String(t.minute).padStart(2, "0")} Miami (día ${t.weekday}) — fuera de 7:40 AM–6:40 PM lun–sáb, se omite`);
+      console.log(`[dropship-pack-stock-alert] ${t.hour}:${String(t.minute).padStart(2, "0")} Miami (day ${t.weekday}) — outside 7:40 AM–6:40 PM Mon–Sat, skipping`);
       return new Response(JSON.stringify({ skipped: true, reason: "outside_miami_window", miami_hour: t.hour, miami_weekday: t.weekday }), {
         status: 200, headers: { "Content-Type": "application/json" }
       });

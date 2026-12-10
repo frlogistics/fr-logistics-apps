@@ -77,7 +77,7 @@ export default async function handler(req) {
   if (isScheduled && !dry && !manualRun) {
     const t = miamiClock();
     if (t.hour !== 10) {
-      console.log(`[wa-followups] ${t.hour}:00 Miami — fuera de las 10 AM, se omite`);
+      console.log(`[wa-followups] ${t.hour}:00 Miami — outside 10 AM, skipping`);
       return new Response(JSON.stringify({ skipped: true, reason: "outside_miami_window", miami_hour: t.hour }), { status: 200, headers: JSON_HEADERS });
     }
   }

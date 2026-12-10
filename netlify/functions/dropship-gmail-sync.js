@@ -579,7 +579,7 @@ async function freeStock(clientId, sku) {
 // SkuVault SKU and check it belongs to THIS client.
 async function resolveClientSku(clientId, raw) {
   const code = String(raw || "").trim();
-  if (!code) return { ok: false, reason: "sin SKU" };
+  if (!code) return { ok: false, reason: "no SKU" };
   const enc = encodeURIComponent(code);
   const own = await sbSelect("wh_sku_clients", `?sku=eq.${enc}&client_id=eq.${clientId}&select=sku&limit=1`);
   if (own.length) return { ok: true, sku: own[0].sku };
@@ -588,7 +588,7 @@ async function resolveClientSku(clientId, raw) {
     const own2 = await sbSelect("wh_sku_clients", `?sku=eq.${encodeURIComponent(mapped[0].sku)}&client_id=eq.${clientId}&select=sku&limit=1`);
     if (own2.length) return { ok: true, sku: own2[0].sku, from_code: code };
   }
-  return { ok: false, reason: `El SKU ${code} no está registrado para este cliente en SkuVault` };
+  return { ok: false, reason: `SKU ${code} is not registered for this client in SkuVault` };
 }
 
 async function processStockMessage(msg, body, parsed, cfg, labelIdProcessed) {

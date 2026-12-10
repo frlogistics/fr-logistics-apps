@@ -105,7 +105,7 @@ export default async function handler(req) {
   if (await isScheduledCall(req)) {
     const t = miamiClock();
     if (!(t.hour === 17)) {
-      console.log(`[inventory-alert] ${t.hour}:${String(t.minute).padStart(2, "0")} Miami (día ${t.weekday}) — fuera de las 5 PM, se omite`);
+      console.log(`[inventory-alert] ${t.hour}:${String(t.minute).padStart(2, "0")} Miami (day ${t.weekday}) — outside 5 PM, skipping`);
       return new Response(JSON.stringify({ skipped: true, reason: "outside_miami_window", miami_hour: t.hour, miami_weekday: t.weekday }), {
         status: 200, headers: { "Content-Type": "application/json" }
       });

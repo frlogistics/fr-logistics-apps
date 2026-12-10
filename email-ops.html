@@ -130,10 +130,10 @@
   </div>
 
   <div id="dashboard" style="display:none">
-    <div class="section-label">Labels — Mensajes totales / no leídos</div>
+    <div class="section-label">Labels — Total / unread messages</div>
     <div class="labels-grid" id="labelsGrid"></div>
     <div class="footer-row">
-      <button class="action-btn" onclick="loadData()">↻ Actualizar</button>
+      <button class="action-btn" onclick="loadData()">↻ Refresh</button>
     </div>
   </div>
 </div>
@@ -184,7 +184,7 @@ function renderCards(data) {
         <span class="label-icon">${l.icon}</span>
         <div class="label-name">${l.name}</div>
         <div class="label-count">${d.total}</div>
-        <div class="label-unread">No leídos: <span>${d.unread}</span></div>
+        <div class="label-unread">Unread: <span>${d.unread}</span></div>
       </div>`;
   }).join('');
 }

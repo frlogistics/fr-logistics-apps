@@ -238,8 +238,8 @@ async function svMove(kind, row, operator) {
 async function svRemoveForRow(row, operator) {
   if (!row.is_stock || row.sv_status === "removed") return { skipped: true };
   if (!row.pick_location) {
-    await sbPatch("dropshipments", `id=eq.${row.id}`, { sv_status: "failed", sv_error: "sin ubicación de pick registrada" });
-    return { ok: false, error: "sin ubicación de pick registrada" };
+    await sbPatch("dropshipments", `id=eq.${row.id}`, { sv_status: "failed", sv_error: "no pick location recorded" });
+    return { ok: false, error: "no pick location recorded" };
   }
   const claimed = await sbPatch("dropshipments",
     `id=eq.${row.id}&or=(sv_status.is.null,sv_status.in.(failed,restored))`, { sv_status: "sending" });
@@ -662,19 +662,19 @@ export default async function handler(req) {
           return jRes({
             error: `cannot pick from status '${row.status}'`,
             code: "BAD_STATUS",
-            hint: row.status === "exception" ? "Primero resuelve la excepción (Resolve → pending)." : undefined
+            hint: row.status === "exception" ? "Resolve the exception first (Resolve → pending)." : undefined
           }, 409);
         }
-        if (!scanned) return jRes({ error: "Escanea el producto.", code: "SCAN_REQUIRED" }, 400);
+        if (!scanned) return jRes({ error: "Scan the product.", code: "SCAN_REQUIRED" }, 400);
 
         const resolved = await resolveScannedSku(scanned);
         if (String(resolved).toLowerCase() !== String(row.sku).toLowerCase()) {
           return jRes({
-            error: `Producto equivocado: la orden pide ${row.sku} y escaneaste ${scanned}${resolved !== scanned ? ` (${resolved})` : ""}.`,
+            error: `Wrong product: the order calls for ${row.sku} and you scanned ${scanned}${resolved !== scanned ? ` (${resolved})` : ""}.`,
             code: "WRONG_ITEM", expected_sku: row.sku, scanned, resolved_sku: resolved
           }, 409);
         }
-        if (!location) return jRes({ error: "Indica la ubicación (bin) de donde lo sacaste.", code: "LOCATION_REQUIRED" }, 400);
+        if (!location) return jRes({ error: "Enter the location (bin) you took it from.", code: "LOCATION_REQUIRED" }, 400);
 
         const locs = await sbSelect("inventory_by_location",
           `?sku=eq.${encodeURIComponent(row.sku)}&select=location_code,quantity,is_reserve,synced_at`);
@@ -683,14 +683,14 @@ export default async function handler(req) {
         if (atQty < row.qty && body.confirm_location !== true) {
           return jRes({
             error: at
-              ? `Según SkuVault, ${location} tiene ${atQty} de ${row.sku} y la orden pide ${row.qty}.`
-              : `Según SkuVault, ${row.sku} no está en ${location}.`,
+              ? `Per SkuVault, ${location} has ${atQty} of ${row.sku} and the order calls for ${row.qty}.`
+              : `Per SkuVault, ${row.sku} is not in ${location}.`,
             code: "LOCATION_STOCK",
             location, at_qty: atQty, qty: row.qty,
             locations: locs.filter(l => !l.is_reserve && Number(l.quantity) > 0)
               .map(l => ({ location_code: l.location_code, quantity: Number(l.quantity) }))
               .sort((a, b) => b.quantity - a.quantity),
-            hint: "Si de verdad lo sacaste de ahí (el espejo de SkuVault puede tener hasta 2 h de atraso), confirma."
+            hint: "If you really took it from there (the SkuVault mirror can lag up to 2 h), confirm."
           }, 409);
         }
 
@@ -770,11 +770,11 @@ export default async function handler(req) {
         if (!res?.ok) {
           const HINT = {
             NOT_FOUND:         [404, "Orden no encontrada."],
-            ALREADY_CANCELLED: [409, "Esta orden ya estaba anulada."],
-            ALREADY_SHIPPED:   [409, "La orden ya fue despachada. Primero hay que deshacer el despacho (Undo ship)."],
-            IN_MANIFEST:       [409, "La orden está dentro de un manifiesto. No se puede anular."],
-            IS_ORPHAN:         [409, "Los huérfanos se eliminan con el botón Delete, no se anulan."],
-            REASON_REQUIRED:   [400, "Escribe el motivo de la anulación (mínimo 5 caracteres)."]
+            ALREADY_CANCELLED: [409, "This order was already voided."],
+            ALREADY_SHIPPED:   [409, "The order was already shipped. Undo the shipment first (Undo ship)."],
+            IN_MANIFEST:       [409, "The order is inside a manifest. It cannot be voided."],
+            IS_ORPHAN:         [409, "Orphans are removed with the Delete button, not voided."],
+            REASON_REQUIRED:   [400, "Enter the reason for voiding (at least 5 characters)."]
           };
           const [st, hint] = HINT[res?.code] || [409, "No se pudo anular la orden."];
           return jRes({ error: hint, code: res?.code || "VOID_FAILED", ...res }, st);
@@ -792,9 +792,9 @@ export default async function handler(req) {
         if (!code) return jRes({ error: "pack_code required" }, 400);
         const res = await sbRpc("ds_confirm_pack", { p_id: id, p_code: code, p_operator: operator });
         if (!res?.ok) {
-          const msg = res?.code === "VIP_NO_POLY" ? "Este cliente es VIP: siempre va en caja, no en polymailer."
-                    : res?.code === "BAD_PACK"    ? "Ese empaque no existe en el catálogo."
-                    : "No se pudo registrar el empaque.";
+          const msg = res?.code === "VIP_NO_POLY" ? "This client is VIP: always ships in a box, never a polymailer."
+                    : res?.code === "BAD_PACK"    ? "That packaging is not in the catalog."
+                    : "Could not record the packaging.";
           return jRes({ error: msg, code: res?.code || "PACK_FAILED" }, res?.code === "NOT_FOUND" ? 404 : 409);
         }
         const rows = await sbSelect("dropshipments", `?id=eq.${id}&select=${SELECT_CORE}&limit=1`);
@@ -819,14 +819,14 @@ export default async function handler(req) {
         const qty  = Number(body.qty);
         if (!code) return jRes({ error: "pack_code required" }, 400);
         if (!["purchase", "adjust", "count"].includes(kind)) return jRes({ error: "kind must be purchase, adjust or count" }, 400);
-        if (!Number.isInteger(qty) || Math.abs(qty) > 100000) return jRes({ error: "La cantidad debe ser un número entero." }, 400);
-        if (kind === "purchase" && qty <= 0) return jRes({ error: "En una compra la cantidad debe ser mayor que cero." }, 400);
-        if (kind === "count" && qty < 0)     return jRes({ error: "El conteo no puede ser negativo." }, 400);
-        if (kind === "adjust" && qty === 0)  return jRes({ error: "El ajuste no puede ser cero (usa + o −)." }, 400);
+        if (!Number.isInteger(qty) || Math.abs(qty) > 100000) return jRes({ error: "Quantity must be a whole number." }, 400);
+        if (kind === "purchase" && qty <= 0) return jRes({ error: "A purchase quantity must be greater than zero." }, 400);
+        if (kind === "count" && qty < 0)     return jRes({ error: "A count cannot be negative." }, 400);
+        if (kind === "adjust" && qty === 0)  return jRes({ error: "An adjustment cannot be zero (use + or −)." }, 400);
         const cost = body.unit_cost === "" || body.unit_cost == null ? null : Number(body.unit_cost);
-        if (cost != null && (!Number.isFinite(cost) || cost < 0)) return jRes({ error: "Costo unitario no válido." }, 400);
+        if (cost != null && (!Number.isFinite(cost) || cost < 0)) return jRes({ error: "Invalid unit cost." }, 400);
         const types = await sbSelect("ds_packaging_types", `?code=eq.${encodeURIComponent(code)}&kind=in.(box,poly)&select=code&limit=1`);
-        if (!types.length) return jRes({ error: "Ese empaque no existe en el catálogo." }, 400);
+        if (!types.length) return jRes({ error: "That packaging is not in the catalog." }, 400);
         const inserted = await sbInsert("ds_packaging_moves", [{
           pack_code: code, kind, qty,
           unit_cost: kind === "purchase" ? cost : null,
@@ -842,9 +842,9 @@ export default async function handler(req) {
         const code = (body.pack_code || "").trim().toUpperCase();
         const min  = Number(body.min_stock);
         if (!code) return jRes({ error: "pack_code required" }, 400);
-        if (!Number.isInteger(min) || min < 0 || min > 100000) return jRes({ error: "El mínimo debe ser un entero de 0 en adelante." }, 400);
+        if (!Number.isInteger(min) || min < 0 || min > 100000) return jRes({ error: "The minimum must be a whole number, 0 or higher." }, 400);
         const updated = await sbPatch("ds_packaging_types", `code=eq.${encodeURIComponent(code)}`, { min_stock: min });
-        if (!updated.length) return jRes({ error: "Ese empaque no existe." }, 404);
+        if (!updated.length) return jRes({ error: "That packaging does not exist." }, 404);
         return jRes({ ok: true, action: "pack_min", pack_code: code, min_stock: min });
       }
 
@@ -1100,7 +1100,7 @@ export default async function handler(req) {
         return jRes({
           error: "stock orders are picked, not received",
           code: "USE_PICK",
-          hint: "Esta orden sale del inventario del cliente: usa Pick (escanea el producto y el bin)."
+          hint: "This order ships from the client's inventory: use Pick (scan the product and the bin)."
         }, 409);
       }
 
@@ -1139,7 +1139,7 @@ export default async function handler(req) {
           return jRes({
             error: "orphan has no email/label yet",
             code: "ORPHAN_NO_DOCS",
-            hint: "Recibido físico, pero sin email ni label todavía. Queda en Orphans hasta que el sync de Gmail lo empareje, o usa 'Process orphan' para subir el PDF manualmente.",
+            hint: "Physically received, but no email or label yet. It stays in Orphans until the Gmail sync matches it, or use 'Process orphan' to upload the PDF manually.",
             tracking_number: current.tracking_number
           }, 409);
         }
@@ -1176,7 +1176,7 @@ export default async function handler(req) {
               status: s.status,
               content: s.content
             })),
-            hint: `Esta caja trae ${current.group_total} órdenes. Al despachar esta quedan ${notShipped.length} sin despachar — no cierres la caja todavía.`
+            hint: `This box holds ${current.group_total} orders. After shipping this one, ${notShipped.length} remain unshipped — don't close the box yet.`
           }, 409);
         }
       }
@@ -1209,7 +1209,7 @@ export default async function handler(req) {
           tracking_number: current.tracking_number,
           order_id: current.order_id,
           label_url: current.label_url,
-          hint: "Este paquete no tiene número de salida. Escanea el código de barras de la etiqueta impresa (Link Outbound) antes de despachar."
+          hint: "This package has no outbound number. Scan the barcode on the printed label (Link Outbound) before shipping."
         }, 409);
       }
 
@@ -1227,8 +1227,8 @@ export default async function handler(req) {
           const res = await sbRpc("ds_confirm_pack", { p_id: id, p_code: code, p_operator: operator });
           if (!res?.ok) {
             return jRes({
-              error: res?.code === "VIP_NO_POLY" ? "Este cliente es VIP: siempre va en caja, no en polymailer."
-                                                 : "Empaque no válido.",
+              error: res?.code === "VIP_NO_POLY" ? "This client is VIP: always ships in a box, never a polymailer."
+                                                 : "Invalid packaging.",
               code: res?.code || "PACK_FAILED"
             }, 409);
           }
@@ -1242,7 +1242,7 @@ export default async function handler(req) {
             pack_suggested: current.pack_suggested,
             pack_status: current.pack_status,
             pack_info: current.pack_info,
-            hint: "Indica en qué empaque sale esta orden antes de despachar."
+            hint: "Choose the packaging for this order before shipping."
           }, 409);
         }
       }
