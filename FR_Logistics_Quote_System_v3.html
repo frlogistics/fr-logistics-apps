@@ -329,7 +329,7 @@
     <div class="lead-search-wrap">
       <span class="lead-search-icon">🔍</span>
       <input id="leadSearch" class="lead-search-input" type="text" autocomplete="off"
-             placeholder="Buscar por nombre, teléfono o email…"
+             placeholder="Search by name, phone or email…"
              oninput="filterLeads()"/>
       <button id="leadSearchClear" class="lead-search-clear" type="button"
               onclick="clearLeadSearch()" title="Limpiar">✕</button>
@@ -751,7 +751,7 @@ async function openLeadImport(){
 function renderLeadList(leads){
   const list=$('leadList');
   if(!Array.isArray(leads) || !leads.length){
-    list.innerHTML='<div style="color:#94a3b8;text-align:center;padding:24px 0;font-size:13px;"><em>Sin coincidencias en los leads cargados.</em></div>';
+    list.innerHTML='<div style="color:#94a3b8;text-align:center;padding:24px 0;font-size:13px;"><em>No matches in the loaded leads.</em></div>';
     return;
   }
   // Quality tier emoji comes from the endpoint's _score (0-3).
@@ -1511,8 +1511,8 @@ function renderEmailPreview(){
   $('emailSubject').textContent=subject;
   $('emailToDisplay').textContent=c.contactEmail||'(no recipient email set)';
   $('emailHeaderSub').textContent=c.clientName
-    ? (es?`Para: ${c.clientName}`:`To: ${c.clientName}`)
-    : (es?'Vista previa':'Quote preview');
+    ? `To: ${c.clientName}`
+    : 'Quote preview';
 
   $('ep_qnum').textContent='#'+qNum;
   $('ep_qnum2').textContent=qNum;
@@ -1526,7 +1526,7 @@ function renderEmailPreview(){
     $('ep_sug_label').textContent='FACTURACIÓN MENSUAL SUGERIDA';
     $('ep_cta_text').textContent='Responda este correo o agende una llamada de descubrimiento:';
     $('ep_note').textContent=`Nota: Los precios finales pueden ajustarse. Cotización válida por ${c.validity}.`;
-    $('pdfNoteText').innerHTML='📎 <strong>PDF se descarga automáticamente.</strong> El email HTML se copia al clipboard — <strong>pega (Ctrl+V) en el cuerpo de Gmail</strong> para el diseño completo.';
+    $('pdfNoteText').innerHTML='📎 <strong>PDF downloads automatically.</strong> HTML email is copied to clipboard — <strong>paste (Ctrl+V) in Gmail body</strong> for full branded design.';
   } else {
     $('ep_greeting').textContent=`Hi ${c.contactName||'there'},`;
     $('ep_intro').textContent=`Thank you for your interest in FR-Logistics! Please find the attached proposal for ${c.clientName||'your company'}.`;
@@ -1565,7 +1565,7 @@ function openGmailCompose(){
 
   const btn=document.querySelector('.em-gmail-btn');
   const origText=btn.innerHTML;
-  btn.innerHTML=es?'⏳ Creando borrador...':'⏳ Creating draft...';
+  btn.innerHTML='⏳ Creating draft...';
   btn.disabled=true;
   btn.style.opacity='0.7';
 
@@ -1599,11 +1599,9 @@ function openGmailCompose(){
       markLeadQuoted();   // advance the WA Lead Capture pipeline
       markQuoteSent();    // draft -> sent in the quotes pipeline
       closeEmailModal();
-      showToast(es
-        ? '✅ Borrador creado en josefuentes@fr-logistics.net — revisa Borradores'
-        : '✅ Draft created in josefuentes@fr-logistics.net — check Drafts', 7000);
+      showToast('✅ Draft created in josefuentes@fr-logistics.net — check Drafts', 7000);
     } else {
-      showToast(es?'❌ Error: '+data.error:'❌ Error: '+data.error, 6000);
+      showToast('❌ Error: '+data.error, 6000);
     }
   })
   .catch(err=>{
@@ -1612,11 +1610,9 @@ function openGmailCompose(){
       markLeadQuoted();   // advance the WA Lead Capture pipeline
       markQuoteSent();    // draft -> sent in the quotes pipeline
       closeEmailModal();
-      showToast(es
-        ? '📨 Solicitud enviada — revisa Borradores en josefuentes@fr-logistics.net'
-        : '📨 Request sent — check Drafts in josefuentes@fr-logistics.net', 7000);
+      showToast('📨 Request sent — check Drafts in josefuentes@fr-logistics.net', 7000);
     } else {
-      showToast(es?'❌ Error al crear borrador':'❌ Error creating draft', 5000);
+      showToast('❌ Error creating draft', 5000);
     }
   });
 }
@@ -1770,7 +1766,7 @@ function copyFallback(text,es){
   const ta=document.createElement('textarea');
   ta.value=text; document.body.appendChild(ta);
   ta.select(); document.execCommand('copy'); document.body.removeChild(ta);
-  showToast(es?'📋 Texto copiado al clipboard':'📋 Text copied to clipboard', 3000);
+  showToast('📋 Text copied to clipboard', 3000);
 }
 
 function copyEmailBody(){
@@ -1780,12 +1776,10 @@ function copyEmailBody(){
     const htmlBlob=new Blob([_emailHtmlBody],{type:'text/html'});
     const textBlob=new Blob([_emailTextBody],{type:'text/plain'});
     navigator.clipboard.write([new ClipboardItem({'text/html':htmlBlob,'text/plain':textBlob})]).then(()=>{
-      btn.textContent=es?'✅ Copiado!':'✅ Copied!';
-      showToast(es
-        ? '📋 HTML copiado — pega en Gmail para el diseño completo (Ctrl+V)'
-        : '📋 HTML copied — paste in Gmail for full branded design (Ctrl+V)', 4000);
-      setTimeout(()=>btn.textContent=es?'📋 Copiar HTML':'📋 Copy HTML',2500);
-    }).catch(()=>{copyFallback(_emailTextBody,es);btn.textContent=es?'✅ Copiado!':'✅ Copied!';setTimeout(()=>btn.textContent=es?'📋 Copiar HTML':'📋 Copy HTML',2500);});
+      btn.textContent='✅ Copied!';
+      showToast('📋 HTML copied — paste in Gmail for full branded design (Ctrl+V)', 4000);
+      setTimeout(()=>btn.textContent='📋 Copy HTML',2500);
+    }).catch(()=>{copyFallback(_emailTextBody,es);btn.textContent='✅ Copied!';setTimeout(()=>btn.textContent='📋 Copy HTML',2500);});
   }catch(e){copyFallback(_emailTextBody,es);}
 }
 
