@@ -3273,7 +3273,7 @@ function kDropshipSection(ds){
     const out = o.outbound_tracking ? `${kEsc(o.outbound_carrier||'')} ${kEsc(o.outbound_tracking)}` : (o.has_label?'Label on file, not yet out':'No outbound label yet');
     const exc = o.status==='exception' && o.exception_reason ? `<div class="cli" style="color:var(--red)">${kEsc(o.exception_reason)}</div>`
       : o.status==='cancelled' ? `<div class="cli" style="color:#4b5563">VOIDED — do not process${o.cancel_reason?(' · '+kEsc(o.cancel_reason)):''}</div>` : '';
-    const PACK={C1:'CAJA 1',C2:'CAJA 2',C3:'CAJA 3',C4:'CAJA 4',C5:'CAJA 5',C6:'CAJA 6',P1:'POLY 1',P2:'POLY 2',P3:'POLY 3',XL:'CAJA XL',OTHER:'OTRO'};
+    const PACK={C1:'BOX 1',C2:'BOX 2',C3:'BOX 3',C4:'BOX 4',C5:'BOX 5',C6:'BOX 6',P1:'POLY 1',P2:'POLY 2',P3:'POLY 3',XL:'BOX XL',OTHER:'OTHER'};
     const pk = o.status==='cancelled' ? '' : o.pack_used ? `<div class="cli"><b>${PACK[o.pack_used]||kEsc(o.pack_used)}</b> · packed</div>`
       : o.pack_suggested ? `<div class="cli">Pack in: <b style="color:var(--teal-d)">${PACK[o.pack_suggested]||kEsc(o.pack_suggested)}</b></div>`
       : o.pack_status==='measure' ? `<div class="cli" style="color:#a9760a">Pack: measure the product</div>` : '';

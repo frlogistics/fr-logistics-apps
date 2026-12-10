@@ -1674,7 +1674,7 @@
     if (!r || r.status === "cancelled") return "";
     const info = r.pack_info || {};
     const tags =
-      (tierOf(r) === "vip" ? `<span class="pk-tag vip">VIP · SIEMPRE CAJA</span>` : "") +
+      (tierOf(r) === "vip" ? `<span class="pk-tag vip">VIP · ALWAYS BOX</span>` : "") +
       (info.fragile ? `<span class="pk-tag frag">FRAGILE</span>` : "") +
       (info.liquid ? `<span class="pk-tag liq">LIQUID</span>` : "");
     const dimsTxt = (info.l_in && info.w_in && info.h_in)
