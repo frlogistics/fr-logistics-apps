@@ -820,6 +820,18 @@
     padding: 24px 0;
     align-self: stretch;
   }
+  /* Desktop: the menu stays in view while the list scrolls (scanning or
+     shipping scrolls the page to the order row, and the menu used to go
+     with it). Mobile keeps the horizontal strip from the 900px rule. */
+  @media (min-width: 901px) {
+    .sidebar {
+      position: sticky;
+      top: 0;
+      align-self: flex-start;
+      height: 100vh;
+      overflow-y: auto;
+    }
+  }
   .side-section { margin-bottom: 24px; }
   .side-label {
     font-size: 10px; font-weight: 700; letter-spacing: 1.5px;
