@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Ocupación del Warehouse · FR-Logistics</title>
+<title>Warehouse Occupancy · FR-Logistics</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
@@ -89,12 +89,12 @@ h1 span{color:var(--blue)}
 <body>
 <div class="wrap">
   <header>
-    <h1>Ocupación <span>del Warehouse</span></h1>
-    <div id="sync">Cargando…</div>
+    <h1>Warehouse <span>Occupancy</span></h1>
+    <div id="sync">Loading…</div>
   </header>
 
   <div class="err" id="err"></div>
-  <div id="loading">Cargando datos de ocupación…</div>
+  <div id="loading">Loading occupancy data…</div>
 
   <div id="app" style="display:none">
     <div class="kpis" id="kpis"></div>
@@ -105,8 +105,8 @@ h1 span{color:var(--blue)}
       <span><i style="background:var(--occ2)"></i>45–70%</span>
       <span><i style="background:var(--occ3)"></i>70–90%</span>
       <span><i style="background:var(--occ4)"></i>90%+</span>
-      <span><i style="background:repeating-linear-gradient(45deg,#E2E6EB,#E2E6EB 3px,#EDF0F3 3px,#EDF0F3 6px)"></i>Área de trabajo</span>
-      <span><i style="background:#fff;border:1px solid var(--line);position:relative"><b style="position:absolute;top:1px;right:1px;width:5px;height:5px;border-radius:50%;background:var(--occ3);display:block"></b></i>Unidades sin medidas</span>
+      <span><i style="background:repeating-linear-gradient(45deg,#E2E6EB,#E2E6EB 3px,#EDF0F3 3px,#EDF0F3 6px)"></i>Work area</span>
+      <span><i style="background:#fff;border:1px solid var(--line);position:relative"><b style="position:absolute;top:1px;right:1px;width:5px;height:5px;border-radius:50%;background:var(--occ3);display:block"></b></i>Units without dimensions</span>
     </div>
 
     <div class="zones">
@@ -121,25 +121,25 @@ h1 span{color:var(--blue)}
     </div>
 
     <div class="panel" style="margin-bottom:16px">
-      <h2>Bins de Fulfillment <small id="bins-sub"></small></h2>
+      <h2>Fulfillment Bins <small id="bins-sub"></small></h2>
       <div class="bins-grid" id="bins"></div>
     </div>
 
     <div class="panel">
-      <h2>Otras ubicaciones <small>Floor y estaciones</small></h2>
+      <h2>Other locations <small>Floor and stations</small></h2>
       <div class="rack" id="others" style="grid-template-columns:repeat(auto-fill,minmax(150px,1fr))"></div>
     </div>
   </div>
 </div>
 
 <div id="overlay"></div>
-<aside id="drawer" aria-label="Detalle de ubicación">
-  <button id="dclose" aria-label="Cerrar">✕</button>
+<aside id="drawer" aria-label="Location detail">
+  <button id="dclose" aria-label="Close">✕</button>
   <h3 id="d-code"></h3>
   <div class="meta" id="d-meta"></div>
   <div class="bar"><i id="d-bar"></i></div>
   <table>
-    <thead><tr><th>SKU</th><th class="r">Unidades</th><th class="r">ft³</th></tr></thead>
+    <thead><tr><th>SKU</th><th class="r">Units</th><th class="r">ft³</th></tr></thead>
     <tbody id="d-rows"></tbody>
   </table>
 </aside>
@@ -163,7 +163,7 @@ let DETAIL = {}, LOCS = {};
 function openDrawer(code){
   const l = LOCS[code]; if (!l) return;
   $('d-code').textContent = code;
-  const cap = l.is_storage ? `${l.occupied_cuft} / ${l.effective_cuft} ft³ efectivos` : 'Área de trabajo — no almacena';
+  const cap = l.is_storage ? `${l.occupied_cuft} / ${l.effective_cuft} effective ft³` : 'Work area — no storage';
   $('d-meta').textContent = `${l.zone} · ${l.position_type} · ${cap}`;
   const p = l.occupancy_pct ?? 0;
   const bar = $('d-bar');
@@ -172,8 +172,8 @@ function openDrawer(code){
   const rows = (DETAIL[code] || []).sort((a,b) => b.qty - a.qty);
   $('d-rows').innerHTML = rows.length
     ? rows.map(r => `<tr><td>${r.sku}</td><td class="r">${fmt(r.qty)}</td>
-        <td class="r">${r.cuft != null ? r.cuft : '<span class="nodims">sin medidas</span>'}</td></tr>`).join('')
-    : '<tr><td colspan="3" style="color:var(--muted);padding:16px 4px">Ubicación vacía</td></tr>';
+        <td class="r">${r.cuft != null ? r.cuft : '<span class="nodims">no dims</span>'}</td></tr>`).join('')
+    : '<tr><td colspan="3" style="color:var(--muted);padding:16px 4px">Empty location</td></tr>';
   $('drawer').classList.add('open');
   $('overlay').classList.add('show');
 }
@@ -189,8 +189,8 @@ function cellEl(l){
   if (l.is_storage) d.style.background = bg;
   d.innerHTML = `<div class="code">${l.location_code}</div>` +
     (l.is_storage ? `<div class="pct">${l.occupancy_pct ?? 0}%</div>` : `<div class="code" style="font-size:9px">WORK</div>`) +
-    (l.units_missing_dims > 0 ? '<span class="warn" title="Unidades sin medidas"></span>' : '');
-  d.title = `${l.location_code} · ${l.units} unidades · ${l.sku_count} SKUs`;
+    (l.units_missing_dims > 0 ? '<span class="warn" title="Units without dimensions"></span>' : '');
+  d.title = `${l.location_code} · ${l.units} units · ${l.sku_count} SKUs`;
   d.onclick = () => openDrawer(l.location_code);
   return d;
 }
@@ -226,18 +226,18 @@ async function init(){
     const covPct = totalUnits ? Math.round(covered / totalUnits * 100) : 0;
 
     $('kpis').innerHTML = `
-      <div class="kpi"><div class="lbl">Ocupación global</div>
+      <div class="kpi"><div class="lbl">Overall occupancy</div>
         <div class="val">${G.occupancy_pct ?? 0}%</div>
-        <div class="sub">${fmt(G.occupied_cuft||0)} / ${fmt(G.effective_cuft||0)} ft³ efectivos</div></div>
-      <div class="kpi"><div class="lbl">Posiciones ocupadas</div>
+        <div class="sub">${fmt(G.occupied_cuft||0)} / ${fmt(G.effective_cuft||0)} effective ft³</div></div>
+      <div class="kpi"><div class="lbl">Occupied positions</div>
         <div class="val">${G.occupied_positions||0} / ${G.storage_positions||0}</div>
-        <div class="sub">${(G.storage_positions||0)-(G.occupied_positions||0)} disponibles</div></div>
-      <div class="kpi"><div class="lbl">Unidades en piso</div>
+        <div class="sub">${(G.storage_positions||0)-(G.occupied_positions||0)} available</div></div>
+      <div class="kpi"><div class="lbl">Units on hand</div>
         <div class="val">${fmt(totalUnits)}</div>
-        <div class="sub">${fmt(Object.keys(DETAIL).reduce((s,k)=>s+DETAIL[k].length,0))} líneas SKU-ubicación</div></div>
-      <div class="kpi ${covPct < 80 ? 'alert' : ''}"><div class="lbl">Cobertura de medidas</div>
+        <div class="sub">${fmt(Object.keys(DETAIL).reduce((s,k)=>s+DETAIL[k].length,0))} SKU-location lines</div></div>
+      <div class="kpi ${covPct < 80 ? 'alert' : ''}"><div class="lbl">Dimension coverage</div>
         <div class="val">${covPct}%</div>
-        <div class="sub">${fmt(G.units_missing_dims||0)} unidades sin medir — el % real es mayor</div></div>`;
+        <div class="sub">${fmt(G.units_missing_dims||0)} units not measured — the real % is higher</div></div>`;
 
     buildRack('rack-a', 'RA', 8, 4);
     buildRack('rack-b', 'RB', 4, 4);
@@ -266,19 +266,19 @@ async function init(){
     const oc = $('others');
     for (const l of others) oc.appendChild(cellEl(l));
 
-    $('sync').innerHTML = `Último sync de SkuVault: <b>${l10n(data.locations[0]?.synced_at)}</b> · se actualiza cada 2 horas`;
+    $('sync').innerHTML = `Last SkuVault sync: <b>${l10n(data.locations[0]?.synced_at)}</b> · refreshes every 2 hours`;
     $('loading').style.display = 'none';
     $('app').style.display = 'block';
   } catch (e) {
     $('loading').style.display = 'none';
     const er = $('err');
     er.style.display = 'block';
-    er.textContent = 'No se pudieron cargar los datos de ocupación. Verifica que occupancy-data esté desplegada. Detalle: ' + e.message;
+    er.textContent = 'Could not load occupancy data. Check that occupancy-data is deployed. Detail: ' + e.message;
   }
 }
 function l10n(iso){
   if (!iso) return '—';
-  return new Date(iso).toLocaleString('es-US', { dateStyle:'medium', timeStyle:'short', timeZone:'America/New_York' });
+  return new Date(iso).toLocaleString('en-US', { dateStyle:'medium', timeStyle:'short', timeZone:'America/New_York' });
 }
 init();
 </script>
