@@ -96,7 +96,7 @@ Rules:
 - Never invent a number to fill a field. null is a valid answer.
 
 Answer with ONE JSON object and nothing else:
-{"identified": true, "title": "…", "brand": "…", "model": "…", "canonical": "brand + model/set number, lowercase", "units": 1, "l_in": 0, "w_in": 0, "h_in": 0, "weight_lb": 0, "fragile": false, "liquid": false, "poly_ok": false, "confidence": 0.0, "why": "one short sentence in Spanish for the warehouse operator explaining the size or the doubt", "sources": ["https://…"]}`;
+{"identified": true, "title": "…", "brand": "…", "model": "…", "canonical": "brand + model/set number, lowercase", "units": 1, "l_in": 0, "w_in": 0, "h_in": 0, "weight_lb": 0, "fragile": false, "liquid": false, "poly_ok": false, "confidence": 0.0, "why": "one short sentence in English for the warehouse operator explaining the size or the doubt", "sources": ["https://…"]}`;
 }
 
 function parseModelJson(text) {
