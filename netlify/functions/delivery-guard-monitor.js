@@ -39,7 +39,7 @@ exports.handler = async (event) => {
   if (isScheduledEvent(event)) {
     const t = miamiClock();
     if (!([6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18].includes(t.hour))) {
-      console.log(`[delivery-guard-monitor] ${t.hour}:${String(t.minute).padStart(2, "0")} Miami (día ${t.weekday}) — fuera de 6:05 AM–6:05 PM, se omite`);
+      console.log(`[delivery-guard-monitor] ${t.hour}:${String(t.minute).padStart(2, "0")} Miami (day ${t.weekday}) — outside 6:05 AM–6:05 PM, skipping`);
       return { statusCode: 200, body: JSON.stringify({ skipped: true, reason: "outside_miami_window", miami_hour: t.hour, miami_weekday: t.weekday }) };
     }
   }

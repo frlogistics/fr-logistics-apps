@@ -188,14 +188,14 @@ export function automatedReason(h, fromEmail) {
   const email = String(fromEmail || "").toLowerCase();
   const local = email.split("@")[0] || "";
   const dom = domainOf(email);
-  if (/(^|[._+-])(no-?reply|do-?not-?reply|donotreply|mailer-daemon|postmaster|bounces?)([._+-]|$)/i.test(local)) return "remitente no-reply";
-  if (/^(notifications?|alerts?|newsletters?|news|marketing|updates|digest)$/i.test(local)) return "remitente de notificaciones";
-  if (PLATFORM_DOMAINS.some(d => dom === d || dom.endsWith("." + d))) return `notificación de plataforma (${dom})`;
+  if (/(^|[._+-])(no-?reply|do-?not-?reply|donotreply|mailer-daemon|postmaster|bounces?)([._+-]|$)/i.test(local)) return "no-reply sender";
+  if (/^(notifications?|alerts?|newsletters?|news|marketing|updates|digest)$/i.test(local)) return "notifications sender";
+  if (PLATFORM_DOMAINS.some(d => dom === d || dom.endsWith("." + d))) return `platform notification (${dom})`;
   const auto = String(h["auto-submitted"] || "").toLowerCase();
   if (auto && auto !== "no") return "auto-submitted";
-  if (/^(bulk|list|junk)$/i.test(String(h["precedence"] || "").trim())) return "correo masivo";
-  if (h["list-unsubscribe"]) return "lista de correo";
-  if (h["x-autoreply"] || h["x-autorespond"]) return "respuesta automática";
+  if (/^(bulk|list|junk)$/i.test(String(h["precedence"] || "").trim())) return "bulk mail";
+  if (h["list-unsubscribe"]) return "mailing list";
+  if (h["x-autoreply"] || h["x-autorespond"]) return "auto-reply";
   return null;
 }
 

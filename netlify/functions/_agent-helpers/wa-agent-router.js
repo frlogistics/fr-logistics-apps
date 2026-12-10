@@ -93,7 +93,7 @@ async function sendAndRecord(args) {
   const { channel } = parseAddress(args.to);
   if (channel === "whatsapp") return await sendWhatsAppAndRecord(args);
   if (channel === "web") return await sendWebOutbound({ ...args, once: false });
-  console.error(`[agent-router] sin transporte para el canal ${channel}`);
+  console.error(`[agent-router] no transport for channel ${channel}`);
   return { ok: false, suppressed: false };
 }
 
@@ -101,7 +101,7 @@ async function sendOnce(args) {
   const { channel } = parseAddress(args.to);
   if (channel === "whatsapp") return await sendWhatsAppOnce(args);
   if (channel === "web") return await sendWebOutbound({ ...args, once: true });
-  console.error(`[agent-router] sin transporte para el canal ${channel}`);
+  console.error(`[agent-router] no transport for channel ${channel}`);
   return { ok: false, suppressed: false };
 }
 

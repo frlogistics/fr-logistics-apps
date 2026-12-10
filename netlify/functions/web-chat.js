@@ -179,7 +179,7 @@ async function handlePost(req, origin) {
   if (!inbound) {
     return json({ ok: false, error: "could not persist message" }, 500, origin);
   }
-  if (page) console.log(`[web-chat] ${address} desde ${page}`);
+  if (page) console.log(`[web-chat] ${address} from ${page}`);
 
   // 2. Enrutar por LIAM. El router decide, envia (escribiendo filas
   //    salientes por sendWebOutbound) y actualiza la conversacion.

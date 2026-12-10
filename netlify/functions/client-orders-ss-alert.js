@@ -53,7 +53,7 @@ async function sendEmail({ to, subject, html, from = ALERT_FROM }) {
   const j = await r.json().catch(() => ({}));
   if (!r.ok) {
     if (from !== ALERT_FROM_FALLBACK) {
-      console.warn(`[ss-alert] Resend con ${from} falló; reintento con ${ALERT_FROM_FALLBACK}`);
+      console.warn(`[ss-alert] Resend with ${from} failed; retrying with ${ALERT_FROM_FALLBACK}`);
       return sendEmail({ to, subject, html, from: ALERT_FROM_FALLBACK });
     }
     throw new Error(`Resend: ${r.status} ${j.message || JSON.stringify(j)}`);
@@ -135,7 +135,7 @@ exports.handler = async (event) => {
   if (isScheduledEvent(event)) {
     const t = miamiClock();
     if (!([8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19].includes(t.hour) && [1, 2, 3, 4, 5, 6].includes(t.weekday))) {
-      console.log(`[client-orders-ss-alert] ${t.hour}:${String(t.minute).padStart(2, "0")} Miami (día ${t.weekday}) — fuera de 8:25 AM–7:25 PM lun–sáb, se omite`);
+      console.log(`[client-orders-ss-alert] ${t.hour}:${String(t.minute).padStart(2, "0")} Miami (day ${t.weekday}) — outside 8:25 AM–7:25 PM Mon–Sat, skipping`);
       return { statusCode: 200, body: JSON.stringify({ skipped: true, reason: "outside_miami_window", miami_hour: t.hour, miami_weekday: t.weekday }) };
     }
   }

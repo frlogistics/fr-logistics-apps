@@ -64,7 +64,7 @@ exports.handler = async (event) => {
     }
 
     if (mode === 'carousel') {
-      if (!images || images.length < 2) throw new Error('Mínimo 2 imágenes');
+      if (!images || images.length < 2) throw new Error('At least 2 images required');
       const childIds = [];
       for (const b64 of images) {
         const url = await uploadToImgur(b64);
@@ -74,18 +74,18 @@ exports.handler = async (event) => {
       const cid = await createContainer({ media_type: 'CAROUSEL', children: childIds.join(','), caption });
       await waitReady(cid);
       const pid = await publish(cid);
-      return { statusCode: 200, headers, body: JSON.stringify({ success: true, postId: pid, message: `Carrusel de ${images.length} imágenes publicado ✅` }) };
+      return { statusCode: 200, headers, body: JSON.stringify({ success: true, postId: pid, message: `Carousel of ${images.length} images posted ✅` }) };
     }
 
     if (mode === 'reel') {
-      if (!videoUrl) throw new Error('No se recibió URL del video');
+      if (!videoUrl) throw new Error('No video URL received');
       const cid = await createContainer({ media_type: 'REELS', video_url: videoUrl, caption });
       await waitReady(cid, 20, 5000);
       const pid = await publish(cid);
       return { statusCode: 200, headers, body: JSON.stringify({ success: true, postId: pid, message: 'Reel publicado ✅' }) };
     }
 
-    throw new Error('Modo no válido: ' + mode);
+    throw new Error('Invalid mode: ' + mode);
 
   } catch (err) {
     console.error('publish-instagram:', err.message);

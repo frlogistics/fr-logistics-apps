@@ -291,15 +291,15 @@ function summarizeMeta(thread) {
 }
 
 function skipReason(meta, cfg, dsConfigs) {
-  if (!meta.latest) return "hilo sin mensajes";
+  if (!meta.latest) return "thread has no messages";
   const h = headerMap(meta.latest.payload?.headers);
   const from = (parseAddressList(h.from)[0] || {}).email || "";
-  if (meta.hasDraft) return "ya hay un borrador en el hilo";
-  if (from === SELF || isFrAddress(from) || (meta.latest.labelIds || []).includes("SENT")) return "último mensaje es de FR-Logistics (respondido o interno)";
+  if (meta.hasDraft) return "thread already has a draft";
+  if (from === SELF || isFrAddress(from) || (meta.latest.labelIds || []).includes("SENT")) return "last message is from FR-Logistics (answered or internal)";
   const auto = automatedReason(h, from);
-  if (auto) return `automático: ${auto}`;
-  if (isDropshipIngest(from, h.subject, dsConfigs)) return "correo de ingreso de dropshipment (lo procesa el sync)";
-  if ((cfg.skip_senders || []).map(s => String(s).toLowerCase()).includes(from)) return "remitente excluido en la configuración";
+  if (auto) return `automated: ${auto}`;
+  if (isDropshipIngest(from, h.subject, dsConfigs)) return "dropshipment intake email (handled by the sync)";
+  if ((cfg.skip_senders || []).map(s => String(s).toLowerCase()).includes(from)) return "sender excluded in settings";
   return null;
 }
 
@@ -322,7 +322,7 @@ async function processThread({ threadId, latestId, mode, cfg, ref, run }) {
   const th = await gmail(`/threads/${threadId}?format=full`);
   const meta = summarizeMeta(th);
   if (!meta.latest || meta.latest.id !== latestId) {
-    await patchRow(latestId, { action: "skipped", reason: "el hilo cambió durante la corrida" });
+    await patchRow(latestId, { action: "skipped", reason: "thread changed during the run" });
     run.skipped++;
     return;
   }
@@ -528,7 +528,7 @@ export default async function handler(req) {
 
     let llmCalls = 0;
     for (const { threadId, meta } of metas) {
-      if (Date.now() - started > TIME_BUDGET_MS) { run.note = "tiempo agotado, sigue en la próxima corrida"; break; }
+      if (Date.now() - started > TIME_BUDGET_MS) { run.note = "time budget used up, continues next run"; break; }
       const latestId = meta.latest.id;
       if (!reclaimable(known.get(latestId))) continue;
 
@@ -538,7 +538,7 @@ export default async function handler(req) {
         if (claimed) { await patchRow(latestId, { ...rowMeta(meta), action: "skipped", reason: skip }); run.skipped++; }
         continue;
       }
-      if (llmCalls >= limit) { run.note = `tope de ${limit} correos por corrida alcanzado`; continue; }
+      if (llmCalls >= limit) { run.note = `limit of ${limit} emails per run reached`; continue; }
 
       const claimed = await sbRpc("fn_wh_mail_claim", { p_message_id: latestId, p_thread_id: threadId, p_run_id: runId, p_mode: mode });
       if (!claimed) continue;

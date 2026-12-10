@@ -266,7 +266,7 @@ exports.handler = async function(event) {
   if (isScheduledEvent(event)) {
     const t = miamiClock();
     if (!(t.hour === 19 && [1].includes(t.weekday))) {
-      console.log(`[wa-leads-weekly-report] ${t.hour}:${String(t.minute).padStart(2, "0")} Miami (día ${t.weekday}) — fuera de lunes 7 PM, se omite`);
+      console.log(`[wa-leads-weekly-report] ${t.hour}:${String(t.minute).padStart(2, "0")} Miami (day ${t.weekday}) — outside Monday 7 PM, skipping`);
       return { statusCode: 200, body: JSON.stringify({ skipped: true, reason: "outside_miami_window", miami_hour: t.hour, miami_weekday: t.weekday }) };
     }
   }
