@@ -316,7 +316,7 @@ td:nth-child(4){white-space:nowrap;font-size:12px}
           <div class="replyBar" id="replyBar" style="display:none">
             <textarea class="replyInput" id="replyText" placeholder="Type a reply... (only within 24h of last client message)" rows="3" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendReply()}"></textarea>
             <input type="file" id="replyFile" style="display:none" accept="image/*,application/pdf,audio/*,video/mp4" onchange="onAttachPick(this)"/>
-            <button class="replyBtn" id="attachBtn" onclick="document.getElementById('replyFile').click()" title="Adjuntar archivo" style="background:transparent;border:1px solid var(--border);color:inherit">📎</button>
+            <button class="replyBtn" id="attachBtn" onclick="document.getElementById('replyFile').click()" title="Attach file" style="background:transparent;border:1px solid var(--border);color:inherit">📎</button>
             <button class="replyBtn" id="replyBtn" onclick="sendReply()">Send ↑</button>
           </div>
         </div>
@@ -388,7 +388,7 @@ td:nth-child(4){white-space:nowrap;font-size:12px}
         <select id="cm_country"><option value="US">US</option><option value="MX">MX</option><option value="CO">CO</option><option value="AR">AR</option><option value="PE">PE</option><option value="CL">CL</option><option value="BR">BR</option><option value="EC">EC</option><option value="OTHER">OTHER</option></select>
       </div>
       <div class="formField"><label>Preferred Language</label>
-        <select id="cm_lang"><option value="EN">English</option><option value="ES">Español</option></select>
+        <select id="cm_lang"><option value="EN">English</option><option value="ES">Spanish</option></select>
       </div>
       <div class="formField"><label>Client Type</label>
         <select id="cm_type"><option value="Business">Business</option><option value="Individual">Individual</option><option value="Brand">Brand</option></select>
@@ -433,11 +433,11 @@ td:nth-child(4){white-space:nowrap;font-size:12px}
             </select>
           </div>
           <div class="formField" style="margin:0">
-            <label>SS Custom Field 1 Tag <span style="font-weight:400;color:#718096">(ShipStation, para facturar)</span></label>
+            <label>SS Custom Field 1 Tag <span style="font-weight:400;color:#718096">(ShipStation, for billing)</span></label>
             <input id="cm_ssCustomField1" placeholder="e.g. MXS Overseas Ltd"/>
           </div>
           <div class="formField" style="margin:0">
-            <label>Client Code <span style="font-weight:400;color:#718096">(ship-to · se ancla al guardar)</span></label>
+            <label>Client Code <span style="font-weight:400;color:#718096">(ship-to · locked on save)</span></label>
             <input id="cm_clientCode" placeholder="se genera solo" maxlength="8"
                    style="font-family:'DM Mono',monospace;text-transform:uppercase"/>
             <div id="cm_codeHint" style="font-size:11px;color:#718096;margin-top:4px"></div>
@@ -546,13 +546,13 @@ const APPS=[
   {icon:'🧾',name:'Billing Generator',desc:'Auto-billing from ShipStation + export QBO CSV',url:'billing.html'},
   {icon:'📊',name:'Billing KPIs',desc:'Invoiced, dispatched & FR revenue by client · any period',url:'billing-kpis.html'},
   {icon:'📁',name:'Client Documents',desc:'Collateral linked from the onboarding email',url:'client-docs.html'},
-  {icon:'✉️',name:'Email Builder',desc:'Cotizaciones y términos a prospectos · registra en quotes',url:'emails.html'},
+  {icon:'✉️',name:'Email Builder',desc:'Quotes and terms for prospects · logs to quotes',url:'emails.html'},
    {icon:'🤝',name:'Client Onboarding',desc:'Generate & send onboarding package',url:'onboarding.html'},
   {icon:'🎯',name:'CRM Scorecard',desc:'Live pipeline · quotes, leads, next actions',url:'crm-board.html'},
   {icon:'📦',name:'Client Orders',desc:'Review and export client orders to ShipStation CSV',url:'warehouse-orders.html',badge:'pendingOrders'},
   {icon:'📸',name:'Content Studio',desc:'Instagram posts with AI',url:'content-studio.html'},
   {icon:'🚨',name:'Delivery Exceptions',desc:'Address holds & carrier problems · client decisions to carry out',url:'exceptions.html'},
-  {icon:'📚',name:'Docs Library',desc:'Manuales y documentación interna',url:'docs.html'},
+  {icon:'📚',name:'Docs Library',desc:'Manuals and internal documentation',url:'docs.html'},
   {icon:'📬',name:'Dropshipments',desc:'Automated email-to-label pipeline',url:'dropshipments.html'},
   {icon:'📧',name:'Email Ops',desc:'Email operations dashboard',url:'email-ops.html'},
   {icon:'📦',name:'Inbound / Outbound',desc:'Receiving & shipping tracker',url:'Inbound_Outbound.html'},
@@ -778,8 +778,8 @@ function setClientCode(code, locked){
   el.style.background=locked?'#f1f5f9':'';
   el.style.color=locked?'#475569':'';
   hint.textContent=locked
-    ? 'Anclado. Ya esta en etiquetas y documentos del cliente — no se cambia.'
-    : (code ? 'Propuesto. Puedes ajustarlo antes de guardar.' : '');
+    ? 'Locked. It is already on the client labels and documents — it does not change.'
+    : (code ? 'Suggested. You can adjust it before saving.' : '');
   hint.style.color=locked?'#718096':'#059669';
 }
 function suggestCode(){
@@ -792,7 +792,7 @@ function suggestCode(){
   const dup=(clients||[]).some(c=>String(c.client_code||'').toUpperCase()===code && c.id!==editId);
   setClientCode(code,false);
   if(code && dup){
-    document.getElementById('cm_codeHint').textContent='Ese codigo ya existe. Ajustalo antes de guardar.';
+    document.getElementById('cm_codeHint').textContent='That code already exists. Adjust it before saving.';
     document.getElementById('cm_codeHint').style.color='#e53e3e';
   }
 }
@@ -836,10 +836,10 @@ function saveClientModal(){
   const name=document.getElementById('cm_name').value.trim();
   if(!name){alert('Contact Name is required');return;}
   const code=(document.getElementById('cm_clientCode').value||'').trim().toUpperCase();
-  if(!code){alert('Client Code is required — es lo que va en la etiqueta de envio del cliente.');return;}
+  if(!code){alert('Client Code is required — it is what goes on the client shipping label.');return;}
   if(!/^[A-Z0-9_]{2,8}$/.test(code)){alert('Client Code: 2 a 8 caracteres, solo A-Z, 0-9 y _');return;}
   if((clients||[]).some(c=>String(c.client_code||'').toUpperCase()===code && c.id!==editId)){
-    alert('Ese Client Code ya lo tiene otro cliente. Debe ser unico.');return;}
+    alert('Another client already has that Client Code. It must be unique.');return;}
   const services=Array.from(document.querySelectorAll('[name=svc]:checked')).map(cb=>cb.value);
   const payload={name,
       company:document.getElementById('cm_company').value.trim(),
@@ -929,7 +929,7 @@ function mediaHtml(m){
   const mime=m.mimeType||'';
   if(mime.indexOf('image/')===0)return '<a href="'+src+'" target="_blank" rel="noopener"><img src="'+src+'" alt="imagen" style="max-width:240px;max-height:280px;border-radius:10px;display:block;margin-bottom:6px;cursor:zoom-in"></a>';
   if(mime.indexOf('audio/')===0)return '<audio controls src="'+src+'" style="max-width:240px;display:block;margin-bottom:6px"></audio>';
-  return '<a href="'+src+'" target="_blank" rel="noopener" style="display:inline-block;margin-bottom:6px;text-decoration:underline">&#128206; Abrir archivo</a>';
+  return '<a href="'+src+'" target="_blank" rel="noopener" style="display:inline-block;margin-bottom:6px;text-decoration:underline">&#128206; Open file</a>';
 }
 // Etiqueta amigable para la lista lateral: "[image]" no le dice nada a nadie.
 function previewText(m){
@@ -988,12 +988,12 @@ const ATTACH_MAX=4*1024*1024;
 function onAttachPick(input){
   const f=input.files&&input.files[0];
   if(!f)return;
-  if(f.size>ATTACH_MAX){alert('El archivo pesa '+(f.size/1048576).toFixed(1)+' MB. El maximo es 4 MB.');input.value='';return;}
+  if(f.size>ATTACH_MAX){alert('The file is '+(f.size/1048576).toFixed(1)+' MB. The maximum is 4 MB.');input.value='';return;}
   const phone=activePhone||window._activePhone;
-  if(!phone){alert('Selecciona una conversacion primero');input.value='';return;}
+  if(!phone){alert('Select a conversation first');input.value='';return;}
   const caption=(document.getElementById('replyText').value||'').trim();
   const label=f.name.length>28?f.name.slice(0,25)+'...':f.name;
-  if(!confirm('Enviar "'+label+'"'+(caption?' con el texto escrito como pie de foto?':'?')))
+  if(!confirm('Send "'+label+'"'+(caption?' with the typed text as the caption?':'?')))
     {input.value='';return;}
   const btn=document.getElementById('attachBtn');btn.disabled=true;btn.textContent='...';
   const rd=new FileReader();
@@ -1004,7 +1004,7 @@ function onAttachPick(input){
         filename:f.name,caption:caption||null,clientName:document.getElementById('threadName').textContent})})
     .then(r=>r.json().then(j=>({ok:r.ok,j})))
     .then(({ok,j})=>{
-      if(!ok){alert(j.message||('No se pudo enviar: '+JSON.stringify(j.detail||j.error||j)));return;}
+      if(!ok){alert(j.message||('Could not send: '+JSON.stringify(j.detail||j.error||j)));return;}
       document.getElementById('replyText').value='';
       return fetch('/.netlify/functions/wa-messages').then(r=>r.json()).then(data=>{
         allMessages=Array.isArray(data)?data:[];renderInboxList();openThread(phone);});
@@ -1012,7 +1012,7 @@ function onAttachPick(input){
     .catch(e=>alert('Error: '+e.message))
     .finally(()=>{btn.disabled=false;btn.textContent='📎';input.value='';});
   };
-  rd.onerror=()=>{alert('No se pudo leer el archivo');btn.disabled=false;btn.textContent='📎';input.value='';};
+  rd.onerror=()=>{alert('Could not read the file');btn.disabled=false;btn.textContent='📎';input.value='';};
   rd.readAsDataURL(f);
 }
 window.onAttachPick=onAttachPick;
@@ -1827,11 +1827,11 @@ document.addEventListener('DOMContentLoaded',()=>syncClientView(null));
 
   // ── La barra de píldoras ────────────────────────────────────────────
   var PILLS = [
-    {id:'all',    cls:'sig-all',    label:'Todos'},
-    {id:'wait',   cls:'sig-wait',   label:'Sin responder'},
-    {id:'soon',   cls:'sig-soon',   label:'Por vencer'},
-    {id:'closed', cls:'sig-closed', label:'Ventana cerrada'},
-    {id:'unread', cls:'sig-unread', label:'Sin leer'},
+    {id:'all',    cls:'sig-all',    label:'All'},
+    {id:'wait',   cls:'sig-wait',   label:'Unanswered'},
+    {id:'soon',   cls:'sig-soon',   label:'Closing soon'},
+    {id:'closed', cls:'sig-closed', label:'Window closed'},
+    {id:'unread', cls:'sig-unread', label:'Unread'},
     {id:'web',    cls:'sig-web',    label:'Web'}
   ];
 
@@ -1871,7 +1871,7 @@ document.addEventListener('DOMContentLoaded',()=>syncClientView(null));
   // ── Pintar señales sobre las filas ya renderizadas ──────────────────
   function fmtClock(h){
     if(h === null)  return '';
-    if(h <= 0)      return 'cerrada';
+    if(h <= 0)      return 'closed';
     if(h < 1)       return Math.round(h*60) + ' min';
     return Math.floor(h) + ' h';
   }
@@ -1904,8 +1904,8 @@ document.addEventListener('DOMContentLoaded',()=>syncClientView(null));
         if(s.windowed && s.waiting){
           var cls = s.state==='closed' ? 'tag-closed'
                   : s.state==='soon'   ? 'tag-soon' : 'tag-open';
-          var txt = s.state==='closed' ? 'VENTANA CERRADA'
-                  : s.state==='soon'   ? 'POR VENCER' : 'ESPERANDO';
+          var txt = s.state==='closed' ? 'WINDOW CLOSED'
+                  : s.state==='soon'   ? 'CLOSING SOON' : 'WAITING';
           fromEl.insertAdjacentHTML('beforeend',
             ' <span class="sigTag '+cls+'">'+txt+'</span>');
         }
@@ -1949,7 +1949,7 @@ document.addEventListener('DOMContentLoaded',()=>syncClientView(null));
     if(!empty){
       empty = document.createElement('div');
       empty.id = 'inboxSignalsEmpty';
-      empty.innerHTML = '<div style="font-size:26px;margin-bottom:8px">✅</div>Nada pendiente en este filtro.';
+      empty.innerHTML = '<div style="font-size:26px;margin-bottom:8px">✅</div>Nothing pending in this filter.';
       lb.appendChild(empty);
     }
     empty.style.display = (shown===0 && activePill!=='all') ? 'block' : 'none';
