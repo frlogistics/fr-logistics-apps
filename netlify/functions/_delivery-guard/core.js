@@ -246,11 +246,16 @@ async function upsToken() {
   upsTokenCache = { token: j.access_token, exp: Date.now() + (Number(j.expires_in) || 3600) * 1000 };
   return upsTokenCache.token;
 }
-// "20261209" + "74700" → ISO in UTC (gmtDate/gmtTime are already GMT)
+// gmtDate/gmtTime → ISO in UTC. UPS documents "20261209" + "74700", but in
+// production it sends "20:15:08" (with colons) and sometimes "2026-12-09".
+// Keep only the digits, and return null rather than an invalid timestamp
+// (Postgres rejects it and the whole row update is lost).
 function upsGmtIso(d, t) {
-  if (!/^\d{8}$/.test(String(d || ''))) return null;
-  const tt = String(t || '0').padStart(6, '0');
-  return `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}T${tt.slice(0, 2)}:${tt.slice(2, 4)}:${tt.slice(4, 6)}Z`;
+  const dd = String(d || '').replace(/\D/g, '');
+  if (dd.length !== 8) return null;
+  const tt = String(t || '0').replace(/\D/g, '').padStart(6, '0').slice(0, 6);
+  const iso = `${dd.slice(0, 4)}-${dd.slice(4, 6)}-${dd.slice(6, 8)}T${tt.slice(0, 2)}:${tt.slice(2, 4)}:${tt.slice(4, 6)}Z`;
+  return Number.isNaN(Date.parse(iso)) ? null : iso;
 }
 // UPS status.type → the ShipEngine-style status_code classifyTracking reads.
 function upsStatusCode(type) {
@@ -724,7 +729,8 @@ async function runMonitor({ timeBudgetMs = 20000 } = {}) {
           };
           const kind = classifyTracking({ ...r, events });
           if (String(r.status_code || '').toUpperCase() === 'DE' && kind !== 'access_point') {
-            upd.delivered_at = r.actual_delivery_date ? new Date(r.actual_delivery_date).toISOString() : nowIso;
+            const dAt = r.actual_delivery_date ? Date.parse(r.actual_delivery_date) : NaN;
+            upd.delivered_at = Number.isNaN(dAt) ? nowIso : new Date(dAt).toISOString();
           }
           await sbPatch(`shipment_tracking?tracking_number=eq.${enc(t.tracking_number)}`, upd);
 
@@ -807,7 +813,7 @@ module.exports = {
   // constants
   OPEN_STATES, PRE_SHIP_DECISIONS, POST_SHIP_DECISIONS, DECISION_TEXT, KIND_TEXT, STAFF_EMAILS,
   // utils
-  addBusinessDays, cleanLine2, cleanEmail, esc, addressVerdict, classifyTracking, v2CarrierCode, normalizeUps, upsStatusCode, trackShipment, carrierLabel, trackingUrl,
+  addBusinessDays, cleanLine2, cleanEmail, esc, addressVerdict, classifyTracking, v2CarrierCode, normalizeUps, upsStatusCode, upsGmtIso, trackShipment, carrierLabel, trackingUrl,
   pickAddress, validateAddress, shipToSnapshot,
   // data
   sb, sbPatch, guardedClients, clientLabel,
