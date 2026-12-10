@@ -5,6 +5,7 @@
 //   1. Inbound/Outbound summary from shipments_general (Supabase)
 //   2. ShipStation shipped orders today (total + by store)
 //   3. Inventory KPIs from SKUVault (via inventory.js)
+//   4. "For Jose" — warehouse@ emails the Mail Assistant escalated today (wh_mail_drafts)
 
 const SUPABASE_URL = Netlify.env.get("SUPABASE_URL");
 const SUPABASE_KEY = Netlify.env.get("SUPABASE_SERVICE_KEY");
@@ -45,6 +46,25 @@ async function getTodayShipments(start, end) {
   if (!res.ok) throw new Error(`Supabase error: ${res.status}`);
   return res.json();
 }
+
+// ── Warehouse Mail Assistant: emails escalated to Jose today ────
+// The assistant labels them "Para Jose" in Gmail; this puts the same list in
+// the evening report so nothing escalated is left unseen.
+async function getEscalatedMail(start, end) {
+  try {
+    const url = `${SUPABASE_URL}/rest/v1/wh_mail_drafts?select=from_name,from_email,subject,summary,reason,client_code,received_at` +
+      `&action=eq.escalated&updated_at=gte.${encodeURIComponent(start)}&updated_at=lte.${encodeURIComponent(end)}` +
+      `&order=received_at.asc&limit=50`;
+    const res = await fetch(url, { headers: { "apikey": SUPABASE_KEY, "Authorization": `Bearer ${SUPABASE_KEY}` } });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return await res.json();
+  } catch (e) {
+    console.warn("[daily-ops-report] Escalated mail unavailable:", e.message);
+    return null;
+  }
+}
+
+const escHtml = (v) => String(v == null ? "" : v).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
 // ── ShipStation: shipped orders today (total + by store) ────────  ▼ NEW BLOCK
 async function getShipStationToday(dateStr) {
@@ -132,7 +152,7 @@ async function getInventoryKPIs() {
 }
 
 // ── Build HTML + plain text email ───────────────────────────────
-function buildEmail(label, shipments, kpis, ss) {  // ▼ added ss param
+function buildEmail(label, shipments, kpis, ss, esc) {  // ▼ added ss param
   const inbound  = shipments.filter(r => r.direction === "Inbound");
   const outbound = shipments.filter(r => r.direction === "Outbound");
 
@@ -183,6 +203,27 @@ function buildEmail(label, shipments, kpis, ss) {  // ▼ added ss param
     </div>` :
     `<div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:14px;margin-bottom:20px;color:#94a3b8;font-size:12px;text-align:center">
        🚀 ShipStation data unavailable — check API credentials.
+    </div>`;
+
+  // ── For Jose: escalated warehouse@ emails ───────────────────
+  const escRows = (esc || []).map((m) => `
+    <tr>
+      <td style="padding:8px 10px;border-bottom:1px solid #f1f5f9;font-size:12.5px;vertical-align:top">
+        <b>${escHtml(m.subject || "(no subject)")}</b><br>
+        <span style="color:#64748b">${escHtml(m.from_name || m.from_email || "")}${m.client_code ? " · " + escHtml(m.client_code) : ""}</span>
+        ${m.summary ? `<div style="margin-top:4px;color:#334155">${escHtml(m.summary)}</div>` : ""}
+        ${m.reason ? `<div style="margin-top:2px;color:#92400e;font-size:11.5px">Why: ${escHtml(m.reason)}</div>` : ""}
+      </td>
+    </tr>`).join("");
+  const escSection = esc === null
+    ? `<div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:14px;margin-bottom:20px;color:#94a3b8;font-size:12px;text-align:center">📧 Mail Assistant data unavailable.</div>`
+    : `
+    <div style="background:#fff;border:1px solid ${esc.length ? "#fde68a" : "#e2e8f0"};border-radius:12px;padding:16px;margin-bottom:20px">
+      <h2 style="margin:0 0 10px;font-size:15px;color:#0f172a;font-weight:900">📧 For Jose — warehouse@ emails escalated today (${esc.length})</h2>
+      ${esc.length
+        ? `<table style="width:100%;border-collapse:collapse">${escRows}</table>
+           <div style="font-size:11.5px;color:#64748b;margin-top:8px">They carry the <b>Para Jose</b> label in the warehouse@ mailbox.</div>`
+        : `<p style="color:#94a3b8;font-size:13px;text-align:center;padding:8px 0;margin:0">Nothing escalated today.</p>`}
     </div>`;
 
   const ok       = kpis ? (kpis.totalSKUs - (kpis.outOfStock || 0) - (kpis.reorderAlerts || 0)) : 0;
@@ -270,6 +311,9 @@ function buildEmail(label, shipments, kpis, ss) {  // ▼ added ss param
     </a>` : noActivity}
   </div>
 
+  <!-- For Jose -->
+  ${escSection}
+
   <!-- ShipStation -->            ${/* ▼ NEW */ ""}
   ${ssSection}
 
@@ -295,6 +339,9 @@ function buildEmail(label, shipments, kpis, ss) {  // ▼ added ss param
     `Inbound:   ${inbound.length}`,
     `Outbound:  ${outbound.length}`,
     `Total:     ${shipments.length}`,
+    ``,
+    `FOR JOSE — ESCALATED EMAILS: ${esc ? esc.length : "unavailable"}`,
+    ...(esc || []).map((m) => `  - ${m.subject || "(no subject)"} — ${m.from_name || m.from_email || ""}${m.reason ? " (" + m.reason + ")" : ""}`),
     ``,
     clientsSorted.length
       ? clientsSorted.map(([n, c]) => `  ${n}: IN ${c.in}  OUT ${c.out}`).join("\n")
@@ -377,15 +424,16 @@ export default async (req) => {
     const { start, end, label, dateStr } = getTodayRange();
     console.log("[daily-ops-report] Range:", start, "→", end);
 
-    const [shipments, kpis, ss] = await Promise.all([   // ▼ added ss
+    const [shipments, kpis, ss, esc] = await Promise.all([
       getTodayShipments(start, end),
       getInventoryKPIs(),
-      getShipStationToday(dateStr)                       // ▼ NEW
+      getShipStationToday(dateStr),
+      getEscalatedMail(start, end)
     ]);
 
     console.log(`[daily-ops-report] ${shipments.length} shipments | KPIs: ${kpis ? "ok" : "unavailable"} | SS: ${ss ? ss.total : "unavailable"}`);
 
-    const { html, text } = buildEmail(label, shipments, kpis, ss);  // ▼ pass ss
+    const { html, text } = buildEmail(label, shipments, kpis, ss, esc);  // ▼ pass ss
     const result = await sendEmail(html, text, label);
 
     console.log("[daily-ops-report] Email sent →", result.id || JSON.stringify(result));
