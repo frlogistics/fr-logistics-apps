@@ -1840,7 +1840,7 @@
         const dims = packDims(s.code);
         return `<tr class="${psIsLow(s) ? "low" : ""} ${s.tracked ? "" : "untracked"}">
           <td>${escapeHtml(s.label)}${dims ? `<small>${escapeHtml(dims)}</small>` : ""}</td>
-          <td><span class="ps-onhand">${s.tracked ? s.on_hand : "—"}</span>${s.tracked ? "" : "<small>sin cargar</small>"}${psIsLow(s) ? "<small style='color:#dc2626;'>REPONER</small>" : ""}</td>
+          <td><span class="ps-onhand">${s.tracked ? s.on_hand : "—"}</span>${s.tracked ? "" : "<small>not loaded</small>"}${psIsLow(s) ? "<small style='color:#dc2626;'>RESTOCK</small>" : ""}</td>
           <td><input class="ps-min" type="number" min="0" step="1" value="${s.min_stock}" data-code="${s.code}" title="Alert when on hand reaches this number"></td>
           <td>${s.used_7d}</td><td>${s.used_30d}</td><td>${days}</td>
           <td>${s.kit_cost > 0 ? money(s.used_30d * s.kit_cost) : "—"}</td>
