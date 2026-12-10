@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="en">
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1"/>
@@ -69,41 +69,41 @@
 <!-- LOGIN GATE — the Email Builder API only answers to signed-in staff -->
 <div id="gate">
   <div class="box">
-    <div class="top"><b>FR-LOGISTICS</b><p>Email Builder · acceso del equipo</p></div>
+    <div class="top"><b>FR-LOGISTICS</b><p>Email Builder · team access</p></div>
     <form id="loginForm" onsubmit="event.preventDefault();signIn()">
-      <div><label>Correo</label><input id="lgEmail" type="email" autocomplete="username" required></div>
-      <div><label>Contraseña</label><input id="lgPass" type="password" autocomplete="current-password" required></div>
-      <button id="lgBtn" type="submit">Entrar</button>
+      <div><label>Email</label><input id="lgEmail" type="email" autocomplete="username" required></div>
+      <div><label>Password</label><input id="lgPass" type="password" autocomplete="current-password" required></div>
+      <button id="lgBtn" type="submit">Sign in</button>
       <div class="err" id="lgErr"></div>
-      <div class="hint">Solo cuentas autorizadas del equipo. ¿Olvidaste la contraseña? <a href="https://fr-logistics.net/app/set-password.html" target="_blank" rel="noopener">Restablécela aquí</a>.</div>
+      <div class="hint">Authorized team accounts only. Forgot your password? <a href="https://fr-logistics.net/app/set-password.html" target="_blank" rel="noopener">Reset it here</a>.</div>
     </form>
   </div>
 </div>
 
 <div class="wrap">
   <div class="hd">
-    <div><h1>Email Builder</h1><p>Correos a prospectos y clientes antes de la firma — cotización, términos, calificación, seguimiento. Los términos de política se insertan desde bloques fijos, no se redactan a mano.</p></div>
+    <div><h1>Email Builder</h1><p>Emails to prospects and clients before signing — quotes, terms, qualification, follow-up. Policy terms are inserted from fixed blocks, never written by hand.</p></div>
     <div class="sp"></div>
     <span class="who" id="whoAmI"></span>
-    <button class="sec" onclick="openHistory()">Historial</button>
-    <button class="sec" onclick="signOut()">Salir</button>
+    <button class="sec" onclick="openHistory()">History</button>
+    <button class="sec" onclick="signOut()">Sign out</button>
   </div>
 
   <!-- RECIPIENT + TEMPLATE -->
   <div class="card">
-    <div class="ch"><h3>Destinatario y plantilla</h3><span id="msgState" class="pill p-draft">nuevo</span></div>
+    <div class="ch"><h3>Recipient and template</h3><span id="msgState" class="pill p-draft">new</span></div>
     <div class="cb">
       <div class="grid">
-        <div style="grid-column:span 2"><label>Cliente registrado (fr_clients)</label>
-          <select id="clientSel" onchange="pickClient()"><option value="">— Prospecto sin ficha (llenar a mano) —</option></select></div>
-        <div><label>Empresa</label><input id="fCompany" placeholder="Razón social o marca"></div>
-        <div><label>Contacto</label><input id="fContact" placeholder="Nombre y apellido"></div>
-        <div><label>Correo</label><input id="fEmail" type="email" placeholder="contacto@empresa.com"></div>
-        <div><label>Idioma</label><select id="fLang" onchange="refreshTemplateList()"><option value="ES">ES</option><option value="EN">EN</option></select></div>
-        <div><label>Referencia</label><input id="fRef" placeholder="XXXX_XXX-YYMMDD"></div>
-        <div style="grid-column:span 2"><label>Plantilla</label><select id="tplSel"></select></div>
-        <div style="align-self:end"><button onclick="newFromTemplate()" style="width:100%">Nuevo desde plantilla</button></div>
-        <div style="align-self:end"><button class="sec" onclick="applyTokens()" style="width:100%" title="Reemplaza {{company}}, {{contact}}, {{first_name}}, {{ref}}, {{date}}, {{client_code}} en el JSON">Aplicar datos al correo</button></div>
+        <div style="grid-column:span 2"><label>Registered client (fr_clients)</label>
+          <select id="clientSel" onchange="pickClient()"><option value="">— Prospect with no record (fill in by hand) —</option></select></div>
+        <div><label>Company</label><input id="fCompany" placeholder="Legal name or brand"></div>
+        <div><label>Contact</label><input id="fContact" placeholder="First and last name"></div>
+        <div><label>Email</label><input id="fEmail" type="email" placeholder="contact@company.com"></div>
+        <div><label>Language</label><select id="fLang" onchange="refreshTemplateList()"><option value="ES">ES</option><option value="EN">EN</option></select></div>
+        <div><label>Reference</label><input id="fRef" placeholder="XXXX_XXX-YYMMDD"></div>
+        <div style="grid-column:span 2"><label>Template</label><select id="tplSel"></select></div>
+        <div style="align-self:end"><button onclick="newFromTemplate()" style="width:100%">New from template</button></div>
+        <div style="align-self:end"><button class="sec" onclick="applyTokens()" style="width:100%" title="Replaces {{company}}, {{contact}}, {{first_name}}, {{ref}}, {{date}}, {{client_code}} in the JSON">Apply data to email</button></div>
       </div>
     </div>
   </div>
@@ -111,36 +111,36 @@
   <div class="work">
     <!-- EDITOR -->
     <div class="card editor">
-      <div class="ch"><h3>Contenido (JSON)</h3></div>
+      <div class="ch"><h3>Content (JSON)</h3></div>
       <div class="tools">
-        <span class="lbl">Bloques de política (idioma actual)</span>
+        <span class="lbl">Policy blocks (current language)</span>
         <select id="policySel" style="flex:1;min-width:200px"></select>
-        <button class="mini" onclick="insertPolicy()">Insertar</button>
-        <span class="lbl">Bloques libres</span>
-        <button class="mini" onclick="addBlock('text')">Texto</button>
-        <button class="mini" onclick="addBlock('amber')">Aviso ámbar</button>
-        <button class="mini" onclick="addBlock('terms')">Tabla</button>
-        <button class="mini" onclick="addBlock('steps')">Pasos</button>
-        <button class="mini" onclick="addBlock('dark')">Tarjeta oscura</button>
-        <button class="mini" onclick="addBlock('button')">Botón</button>
-        <button class="mini" onclick="openRates()">Rate schedule del catálogo…</button>
+        <button class="mini" onclick="insertPolicy()">Insert</button>
+        <span class="lbl">Free blocks</span>
+        <button class="mini" onclick="addBlock('text')">Text</button>
+        <button class="mini" onclick="addBlock('amber')">Amber notice</button>
+        <button class="mini" onclick="addBlock('terms')">Table</button>
+        <button class="mini" onclick="addBlock('steps')">Steps</button>
+        <button class="mini" onclick="addBlock('dark')">Dark card</button>
+        <button class="mini" onclick="addBlock('button')">Button</button>
+        <button class="mini" onclick="openRates()">Rate schedule from catalog…</button>
       </div>
       <textarea id="src" spellcheck="false" oninput="render()"></textarea>
-      <div class="status" id="status">Elige un cliente o llena los datos, escoge una plantilla y pulsa "Nuevo desde plantilla".</div>
+      <div class="status" id="status">Pick a client or fill in the details, choose a template and press "New from template".</div>
     </div>
 
     <!-- PREVIEW -->
     <div class="card">
       <div class="ch">
-        <h3>Vista previa</h3>
+        <h3>Preview</h3>
         <div class="actions">
-          <button class="sec" onclick="saveMessage()">Guardar borrador</button>
-          <button onclick="copyEmail()">Copiar para Gmail</button>
-          <button class="sec" onclick="copySubject()">Copiar asunto</button>
-          <button class="dark" onclick="gmailDraft()">Crear borrador en Gmail</button>
-          <button class="warn" onclick="markSent()">Marcar enviado + registrar cotización</button>
-          <button class="sec" onclick="saveAsTemplate()">Guardar como plantilla</button>
-          <button class="sec" onclick="downloadHtml()">Descargar .html</button>
+          <button class="sec" onclick="saveMessage()">Save draft</button>
+          <button onclick="copyEmail()">Copy for Gmail</button>
+          <button class="sec" onclick="copySubject()">Copy subject</button>
+          <button class="dark" onclick="gmailDraft()">Create Gmail draft</button>
+          <button class="warn" onclick="markSent()">Mark sent + log quote</button>
+          <button class="sec" onclick="saveAsTemplate()">Save as template</button>
+          <button class="sec" onclick="downloadHtml()">Download .html</button>
         </div>
       </div>
       <div id="preview"></div>
@@ -148,24 +148,24 @@
   </div>
 
   <div class="note" style="margin-top:4px">
-    <b>Flujo:</b> cliente/prospecto → plantilla → "Nuevo desde plantilla" (rellena los marcadores) → editar → <b>Guardar borrador</b> → "Crear borrador en Gmail" (llega a Borradores de josefuentes@) o "Copiar para Gmail" → cuando lo envíes desde Gmail, <b>Marcar enviado</b>: eso lo registra en <code>quotes</code> con vencimiento a 30 días y aparece en el CRM Scorecard.
+    <b>Flow:</b> client/prospect → template → "New from template" (fills the placeholders) → edit → <b>Save draft</b> → "Create Gmail draft" (lands in josefuentes@ Drafts) or "Copy for Gmail" → once you send it from Gmail, <b>Mark sent</b>: that logs it in <code>quotes</code> with a 30-day expiry and it shows up in the CRM Scorecard.
   </div>
 </div>
 
 <!-- RATES DIALOG -->
 <dialog id="ratesDlg">
-  <div class="ch"><h3>Rate schedule desde fr_service_catalog</h3><button class="mini" onclick="document.getElementById('ratesDlg').close()">Cerrar</button></div>
+  <div class="ch"><h3>Rate schedule from fr_service_catalog</h3><button class="mini" onclick="document.getElementById('ratesDlg').close()">Close</button></div>
   <div class="cb">
-    <p style="margin:0 0 10px;font-size:12px;color:#475569">Elige las categorías. Las tarifas son las DEFAULT del catálogo; si el cliente tiene tarifa negociada, edítala en el JSON después de insertar.</p>
+    <p style="margin:0 0 10px;font-size:12px;color:#475569">Pick the categories. Rates are the catalog DEFAULTS; if the client has a negotiated rate, edit it in the JSON after inserting.</p>
     <div class="catpick" id="catPick"></div>
-    <div style="margin-top:14px;display:flex;gap:8px;justify-content:flex-end"><button onclick="insertRates()">Insertar bloque</button></div>
+    <div style="margin-top:14px;display:flex;gap:8px;justify-content:flex-end"><button onclick="insertRates()">Insert block</button></div>
   </div>
 </dialog>
 
 <!-- HISTORY DIALOG -->
 <dialog id="histDlg" style="max-width:900px">
-  <div class="ch"><h3>Historial de correos</h3><button class="mini" onclick="document.getElementById('histDlg').close()">Cerrar</button></div>
-  <div class="cb" id="histBody" style="max-height:70vh;overflow:auto">Cargando…</div>
+  <div class="ch"><h3>Email history</h3><button class="mini" onclick="document.getElementById('histDlg').close()">Close</button></div>
+  <div class="cb" id="histBody" style="max-height:70vh;overflow:auto">Loading…</div>
 </dialog>
 
 <div class="toast" id="toast"></div>
@@ -195,7 +195,7 @@ async function apiFetch(url, opts={}){
   const r = await fetch(url, { ...opts, headers: { ...(opts.headers||{}), ...(await authHeaders()) } });
   if (r.status === 401 || r.status === 403) {
     const j = await r.clone().json().catch(()=>({}));
-    lockGate(j.error || (r.status===403 ? 'Cuenta no autorizada' : 'Sesión vencida — entra de nuevo'));
+    lockGate(j.error || (r.status===403 ? 'Account not authorized' : 'Session expired — sign in again'));
     if (r.status === 403) await sbc.auth.signOut();
   }
   return r;
@@ -204,10 +204,10 @@ function lockGate(msg){ document.body.classList.add('locked'); document.getEleme
 function openGate(email){ document.body.classList.remove('locked'); document.getElementById('gate').style.display='none'; document.getElementById('whoAmI').textContent=email||''; }
 async function signIn(){
   const btn=document.getElementById('lgBtn'), err=document.getElementById('lgErr');
-  btn.disabled=true; btn.textContent='Entrando…'; err.textContent='';
+  btn.disabled=true; btn.textContent='Signing in…'; err.textContent='';
   const { data, error } = await sbc.auth.signInWithPassword({ email: document.getElementById('lgEmail').value.trim(), password: document.getElementById('lgPass').value });
-  btn.disabled=false; btn.textContent='Entrar';
-  if (error) { err.textContent = /invalid/i.test(error.message) ? 'Correo o contraseña incorrectos' : error.message; return; }
+  btn.disabled=false; btn.textContent='Sign in';
+  if (error) { err.textContent = /invalid/i.test(error.message) ? 'Wrong email or password' : error.message; return; }
   document.getElementById('lgPass').value='';
   await start(data.session);
 }
@@ -262,10 +262,10 @@ ${(d.blocks||[]).map(block).join('')}
 }
 
 /* ───────── editor state ───────── */
-function parse(){ try{ data=JSON.parse($('src').value); $('status').className='status'; $('status').textContent=`JSON válido · ${(data.blocks||[]).length} bloques` + (current&&current.id?` · guardado ${current.status}`:' · sin guardar'); return true; }catch(e){ $('status').className='status err'; $('status').textContent='Error de JSON: '+e.message; return false; } }
+function parse(){ try{ data=JSON.parse($('src').value); $('status').className='status'; $('status').textContent=`Valid JSON · ${(data.blocks||[]).length} blocks` + (current&&current.id?` · saved ${current.status}`:' · not saved'); return true; }catch(e){ $('status').className='status err'; $('status').textContent='Error de JSON: '+e.message; return false; } }
 function render(){ if(parse()) $('preview').innerHTML=buildEmail(data); }
 function setData(d){ data=d; $('src').value=JSON.stringify(d,null,2); render(); }
-function setState(){ const s=current&&current.status?current.status:'draft'; const el=$('msgState'); el.className='pill p-'+s; el.textContent=current&&current.id?s.replace('_',' '):'nuevo'; }
+function setState(){ const s=current&&current.status?current.status:'draft'; const el=$('msgState'); el.className='pill p-'+s; el.textContent=current&&current.id?s.replace('_',' '):'new'; }
 
 /* ───────── recipient ───────── */
 function todayLabel(lang){ const d=new Date(); return lang==='EN' ? d.toLocaleDateString('en-US',{day:'numeric',month:'short',year:'numeric'}) : d.toLocaleDateString('es-VE',{day:'numeric',month:'short',year:'numeric'}).replace('.',''); }
@@ -291,22 +291,22 @@ function tokens(){
   return { company:$('fCompany').value.trim()||'[Empresa]', contact:contact||'[Contacto]', first_name:(contact.split(/\s+/)[0]||'[Nombre]'), ref:$('fRef').value.trim()||'[REF]', date:todayLabel($('fLang').value), client_code:(c&&c.client_code)||'[CÓDIGO]' };
 }
 function fill(obj){ const t=tokens(); let s=JSON.stringify(obj); s=s.replace(/\{\{(company|contact|first_name|ref|date|client_code)\}\}/g,(m,k)=>String(t[k]).replace(/\\/g,'\\\\').replace(/"/g,'\\"')); return JSON.parse(s); }
-function applyTokens(){ if(!parse()) return; setData(fill(data)); toast('Datos aplicados'); }
+function applyTokens(){ if(!parse()) return; setData(fill(data)); toast('Data applied'); }
 
 /* ───────── templates & policy ───────── */
 function refreshTemplateList(){
   const lang=$('fLang').value;
   const list=BOOT.templates.filter(t=>t.lang===lang);
-  $('tplSel').innerHTML=list.map(t=>`<option value="${esc(t.slug)}">${esc(t.name)}${t.service_line&&t.service_line!=='general'?' · '+esc(t.service_line):''}</option>`).join('')||'<option value="">(sin plantillas en este idioma)</option>';
+  $('tplSel').innerHTML=list.map(t=>`<option value="${esc(t.slug)}">${esc(t.name)}${t.service_line&&t.service_line!=='general'?' · '+esc(t.service_line):''}</option>`).join('')||'<option value="">(no templates in this language)</option>';
   const pol=BOOT.policy.filter(p=>p.lang===lang);
   $('policySel').innerHTML=pol.map(p=>`<option value="${esc(p.slug)}">${esc(p.name)}</option>`).join('');
 }
 function newFromTemplate(){
-  const t=BOOT.templates.find(x=>x.slug===$('tplSel').value); if(!t){ toast('No hay plantilla seleccionada'); return; }
+  const t=BOOT.templates.find(x=>x.slug===$('tplSel').value); if(!t){ toast('No template selected'); return; }
   if(!$('fRef').value) suggestRef();
   const body=JSON.parse(JSON.stringify(t.body)); body.lang=$('fLang').value;
   current={ template_slug:t.slug, status:'draft' }; setState();
-  setData(fill(body)); toast('Correo creado desde '+t.name);
+  setData(fill(body)); toast('Email created from '+t.name);
 }
 function insertPolicy(){ if(!parse()) return; const p=BOOT.policy.find(x=>x.slug===$('policySel').value&&x.lang===$('fLang').value); if(!p) return; data.blocks=data.blocks||[]; data.blocks.push(fill(JSON.parse(JSON.stringify(p.block)))); setData(data); }
 const SNIPPETS={
@@ -331,61 +331,61 @@ function insertRates(){
   const chosen=[...document.querySelectorAll('#catPick input:checked')].map(i=>i.value);
   const categories=chosen.map(c=>({name:c,rows:BOOT.catalog.filter(x=>x.category===c).map(x=>[x.service_name,x.unit||'',money(x.default_rate)])})).filter(c=>c.rows.length);
   data.blocks=data.blocks||[]; data.blocks.push({type:'rates',title:'Rate schedule',categories}); setData(data);
-  $('ratesDlg').close(); toast('Rate schedule insertado ('+categories.length+' categorías)');
+  $('ratesDlg').close(); toast('Rate schedule inserted ('+categories.length+' categories)');
 }
 
 /* ───────── persistence ───────── */
-async function api(payload){ const r=await apiFetch(API,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}); const j=await r.json().catch(()=>({error:'Respuesta no válida'})); if(!r.ok||j.error) throw new Error(j.detail||j.error||('API '+r.status)); return j; }
+async function api(payload){ const r=await apiFetch(API,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}); const j=await r.json().catch(()=>({error:'Invalid response'})); if(!r.ok||j.error) throw new Error(j.detail||j.error||('API '+r.status)); return j; }
 function messageRow(){
   return { id:current&&current.id, ref:$('fRef').value.trim(), subject:data.subject||'', to_email:$('fEmail').value.trim(), to_name:$('fContact').value.trim(), company:$('fCompany').value.trim(), client_id:$('clientSel').value||null, template_slug:current&&current.template_slug||null, lang:$('fLang').value, body:data, created_by:ADMIN_EMAIL };
 }
 async function saveMessage(silent){
   if(!parse()) return null;
-  try{ const j=await api({action:'save_message',message:messageRow()}); current={...(current||{}),...j.message}; setState(); parse(); if(!silent) toast('Borrador guardado'); return current; }
-  catch(e){ toast('No se pudo guardar: '+e.message); return null; }
+  try{ const j=await api({action:'save_message',message:messageRow()}); current={...(current||{}),...j.message}; setState(); parse(); if(!silent) toast('Draft saved'); return current; }
+  catch(e){ toast('Could not save: '+e.message); return null; }
 }
 async function markSent(){
   if(!(await saveMessage(true))) return;
-  if(!$('fRef').value.trim()){ toast('Falta la referencia para registrar la cotización'); return; }
-  if(!confirm(`Marcar como enviado y registrar ${$('fRef').value} en quotes (vence en 30 días)?`)) return;
+  if(!$('fRef').value.trim()){ toast('Enter a reference to log the quote'); return; }
+  if(!confirm(`Mark as sent and log ${$('fRef').value} in quotes (expires in 30 days)?`)) return;
   try{ const j=await api({action:'mark_sent',id:current.id,register_quote:true}); current=j.message; setState(); parse(); toast(j.quote?`Registrado: ${j.quote.quote_id} (vence ${j.quote.valid_until})`:'Marcado como enviado'); }
   catch(e){ toast('Error: '+e.message); }
 }
 async function gmailDraft(){
   if(!(await saveMessage(true))) return;
-  const to=$('fEmail').value.trim(); if(!to){ toast('Falta el correo del destinatario'); return; }
-  if(!confirm(`Crear un borrador en Gmail (${ADMIN_EMAIL}) para ${to}? No se envía nada.`)) return;
+  const to=$('fEmail').value.trim(); if(!to){ toast('Enter the recipient email'); return; }
+  if(!confirm(`Create a Gmail draft (${ADMIN_EMAIL}) for ${to}? Nothing is sent.`)) return;
   const html=buildEmail(data); const tmp=document.createElement('div'); tmp.innerHTML=html;
-  try{ const j=await api({action:'gmail_draft',id:current.id,to,subject:data.subject||'',htmlBody:html,textBody:tmp.innerText}); current=j.message; setState(); parse(); toast('Borrador creado en Gmail — revísalo en Borradores'); }
+  try{ const j=await api({action:'gmail_draft',id:current.id,to,subject:data.subject||'',htmlBody:html,textBody:tmp.innerText}); current=j.message; setState(); parse(); toast('Gmail draft created — check your Drafts'); }
   catch(e){ toast('Error: '+e.message); }
 }
 async function saveAsTemplate(){
   if(!parse()) return;
-  const name=prompt('Nombre de la plantilla:'); if(!name) return;
-  const slug=prompt('Slug (minúsculas, sin espacios):', name.toLowerCase().replace(/[^a-z0-9]+/g,'_').slice(0,40)); if(!slug) return;
-  const service_line=prompt('Línea de servicio (fba_prep, fbm_dtc, casillero, general):','general')||'general';
+  const name=prompt('Template name:'); if(!name) return;
+  const slug=prompt('Slug (lowercase, no spaces):', name.toLowerCase().replace(/[^a-z0-9]+/g,'_').slice(0,40)); if(!slug) return;
+  const service_line=prompt('Service line (fba_prep, fbm_dtc, casillero, general):','general')||'general';
   try{ const j=await api({action:'save_template',template:{slug,name,service_line,lang:$('fLang').value,body:data}}); BOOT.templates=BOOT.templates.filter(t=>t.slug!==j.template.slug).concat([j.template]).sort((a,b)=>(a.sort_order-b.sort_order)||a.name.localeCompare(b.name)); refreshTemplateList(); $('tplSel').value=j.template.slug; toast('Plantilla guardada: '+j.template.name); }
   catch(e){ toast('Error: '+e.message); }
 }
 async function openHistory(){
-  $('histDlg').showModal(); $('histBody').textContent='Cargando…';
+  $('histDlg').showModal(); $('histBody').textContent='Loading…';
   try{ const r=await apiFetch(API+'?action=messages&limit=100'); const j=await r.json(); if(j.error) throw new Error(j.error); const rows=j.messages||[];
-    $('histBody').innerHTML=rows.length?`<table class="list"><tr><th>Fecha</th><th>Ref.</th><th>Empresa</th><th>Correo</th><th>Estado</th><th></th></tr>${rows.map(m=>`<tr><td>${esc((m.updated_at||'').slice(0,10))}</td><td>${esc(m.ref||'')}</td><td>${esc(m.company||m.to_name||'')}</td><td>${esc(m.to_email||'')}</td><td><span class="pill p-${esc(m.status)}">${esc(m.status.replace('_',' '))}</span></td><td><a class="lnk" onclick="loadMessage('${m.id}')">Abrir</a>${m.status!=='sent'?` · <a class="lnk" style="color:#b91c1c" onclick="deleteMessage('${m.id}')">Borrar</a>`:''}</td></tr>`).join('')}</table>`:'Sin correos guardados todavía.';
-  }catch(e){ $('histBody').textContent='No se pudo cargar: '+e.message; }
+    $('histBody').innerHTML=rows.length?`<table class="list"><tr><th>Date</th><th>Ref.</th><th>Company</th><th>Email</th><th>Status</th><th></th></tr>${rows.map(m=>`<tr><td>${esc((m.updated_at||'').slice(0,10))}</td><td>${esc(m.ref||'')}</td><td>${esc(m.company||m.to_name||'')}</td><td>${esc(m.to_email||'')}</td><td><span class="pill p-${esc(m.status)}">${esc(m.status.replace('_',' '))}</span></td><td><a class="lnk" onclick="loadMessage('${m.id}')">Open</a>${m.status!=='sent'?` · <a class="lnk" style="color:#b91c1c" onclick="deleteMessage('${m.id}')">Delete</a>`:''}</td></tr>`).join('')}</table>`:'No saved emails yet.';
+  }catch(e){ $('histBody').textContent='Could not load: '+e.message; }
 }
 async function loadMessage(id){
   try{ const r=await apiFetch(API+'?action=message&id='+id); const j=await r.json(); if(j.error) throw new Error(j.error);
     const m=j.message; current=m; $('fCompany').value=m.company||''; $('fContact').value=m.to_name||''; $('fEmail').value=m.to_email||''; $('fRef').value=m.ref||''; $('fLang').value=m.lang||'ES'; $('clientSel').value=m.client_id||''; refreshTemplateList(); if(m.template_slug) $('tplSel').value=m.template_slug;
-    setState(); setData(m.body); $('histDlg').close(); toast('Cargado '+(m.ref||''));
+    setState(); setData(m.body); $('histDlg').close(); toast('Loaded '+(m.ref||''));
   }catch(e){ toast('Error: '+e.message); }
 }
-async function deleteMessage(id){ if(!confirm('Borrar este borrador?')) return; try{ await api({action:'delete_message',id}); if(current&&current.id===id){ current=null; setState(); parse(); } openHistory(); }catch(e){ toast('Error: '+e.message); } }
+async function deleteMessage(id){ if(!confirm('Delete this draft?')) return; try{ await api({action:'delete_message',id}); if(current&&current.id===id){ current=null; setState(); parse(); } openHistory(); }catch(e){ toast('Error: '+e.message); } }
 
 /* ───────── clipboard / download ───────── */
 async function copyEmail(){ if(!parse()) return; const html=buildEmail(data); const tmp=document.createElement('div'); tmp.innerHTML=html;
-  try{ await navigator.clipboard.write([new ClipboardItem({'text/html':new Blob([html],{type:'text/html'}),'text/plain':new Blob([tmp.innerText],{type:'text/plain'})})]); toast('Copiado — pega en Gmail con Ctrl+V'); }
-  catch(e){ const r=document.createRange(); r.selectNodeContents($('preview')); const s=getSelection(); s.removeAllRanges(); s.addRange(r); document.execCommand('copy'); s.removeAllRanges(); toast('Copiado (fallback)'); } }
-function copySubject(){ if(!parse()) return; navigator.clipboard.writeText(data.subject||'').then(()=>toast('Asunto copiado')); }
+  try{ await navigator.clipboard.write([new ClipboardItem({'text/html':new Blob([html],{type:'text/html'}),'text/plain':new Blob([tmp.innerText],{type:'text/plain'})})]); toast('Copied — paste into Gmail with Ctrl+V'); }
+  catch(e){ const r=document.createRange(); r.selectNodeContents($('preview')); const s=getSelection(); s.removeAllRanges(); s.addRange(r); document.execCommand('copy'); s.removeAllRanges(); toast('Copied (fallback)'); } }
+function copySubject(){ if(!parse()) return; navigator.clipboard.writeText(data.subject||'').then(()=>toast('Subject copied')); }
 function downloadHtml(){ if(!parse()) return; const doc=`<!DOCTYPE html><html><head><meta charset="UTF-8"><title>${esc(data.subject)}</title><link href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=DM+Sans:wght@400;500;700&display=swap" rel="stylesheet"></head><body style="margin:0;padding:24px;background:#e5e7eb;">${buildEmail(data)}</body></html>`;
   const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([doc],{type:'text/html'})); a.download='FR_Email_'+(($('fRef').value||'draft').replace(/[^A-Za-z0-9_-]/g,'_'))+'.html'; a.click(); }
 
@@ -397,10 +397,10 @@ async function boot(){
     BOOT=b; CLIENTS=Array.isArray(c)?c:[];
     const groups={Active:[],Onboarding:[],Dormant:[],Inactive:[]};
     CLIENTS.forEach(x=>{ const st=(x.flags&&x.flags.state)||x.status||'Active'; (groups[st]||groups.Inactive).push(x); });
-    $('clientSel').innerHTML='<option value="">— Prospecto sin ficha (llenar a mano) —</option>'+Object.entries(groups).filter(([,l])=>l.length).map(([g,l])=>`<optgroup label="${g}">${l.sort((a,b)=>(a.display||'').localeCompare(b.display||'')).map(x=>`<option value="${x.id}">${esc(x.display||x.company||x.name)}</option>`).join('')}</optgroup>`).join('');
+    $('clientSel').innerHTML='<option value="">— Prospect with no record (fill in by hand) —</option>'+Object.entries(groups).filter(([,l])=>l.length).map(([g,l])=>`<optgroup label="${g}">${l.sort((a,b)=>(a.display||'').localeCompare(b.display||'')).map(x=>`<option value="${x.id}">${esc(x.display||x.company||x.name)}</option>`).join('')}</optgroup>`).join('');
     refreshTemplateList();
-    $('status').textContent=`Listo · ${BOOT.templates.length} plantillas · ${BOOT.policy.length} bloques de política · ${BOOT.catalog.length} servicios · ${CLIENTS.length} clientes`;
-  }catch(e){ $('status').className='status err'; $('status').textContent='No se pudo iniciar: '+e.message+' — verifica que la función emails esté desplegada.'; }
+    $('status').textContent=`Ready · ${BOOT.templates.length} templates · ${BOOT.policy.length} policy blocks · ${BOOT.catalog.length} services · ${CLIENTS.length} clients`;
+  }catch(e){ $('status').className='status err'; $('status').textContent='Could not start: '+e.message+' — check that the emails function is deployed.'; }
 }
 // Restore a saved session on load; otherwise the login gate stays up.
 sbc.auth.getSession().then(({ data }) => start(data && data.session));
