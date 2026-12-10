@@ -952,7 +952,7 @@
     <div class="side-section">
       <div class="side-label">Tools</div>
       <a href="manifests.html" class="side-link"><span class="icon">📋</span> Manifests</a>
-      <a href="#" class="side-link" id="packStockLink"><span class="icon">🗃</span> Empaques <span id="packLowDot" title="Hay empaques por debajo del mínimo" style="display:none; margin-left:6px; width:8px; height:8px; border-radius:50%; background:#dc2626;"></span></a>
+      <a href="#" class="side-link" id="packStockLink"><span class="icon">🗃</span> Packaging <span id="packLowDot" title="Some packaging is below the minimum" style="display:none; margin-left:6px; width:8px; height:8px; border-radius:50%; background:#dc2626;"></span></a>
       <a href="dashboard.html" class="side-link"><span class="icon">📊</span> Analytics</a>
     </div>
   </aside>
@@ -1072,7 +1072,7 @@
       This action cannot be batch-undone — each row would need an individual "Undo ship".
     </p>
     <p id="batchShipPackNote" style="display:none; margin:0 0 8px 0; font-size:12.5px; color:#0f766e;">
-      Confirma el empaque de cada orden. Ya viene marcado el sugerido; cámbialo si usaste otro.
+      Confirm the packaging for each order. The suggested one is preselected; change it if you used another.
     </p>
     <div style="background:#f0fdf4; border:1px solid #86efac; padding:12px 14px; border-radius:10px; margin-bottom:14px; max-height:300px; overflow-y:auto;">
       <div id="batchShipList" style="font-family:'DM Mono',monospace; font-size:12px; line-height:1.7;"></div>
@@ -1124,18 +1124,18 @@
 <!-- Modal: consolidated box — several outbound orders under one inbound tracking -->
 <div class="modal-backdrop" id="groupScanModal">
   <div class="modal-box" style="max-width: 620px;">
-    <h3>📦 Esta caja trae varias órdenes</h3>
+    <h3>📦 This box holds several orders</h3>
     <div style="background:#f8fafc; padding:12px 14px; border-radius:10px; margin:12px 0;">
-      <div style="font-size:10px; color:var(--muted); text-transform:uppercase; letter-spacing:.08em; margin-bottom:5px;">Tracking de entrada</div>
+      <div style="font-size:10px; color:var(--muted); text-transform:uppercase; letter-spacing:.08em; margin-bottom:5px;">Inbound tracking</div>
       <div id="grpTracking" style="font-family:'DM Mono',monospace; font-weight:600; font-size:15px;"></div>
     </div>
     <div id="grpNote" class="grp-note" style="display:none;"></div>
     <p style="color:var(--muted); font-size:13px; margin:4px 0 0 0;">
-      Un solo bulto, <strong id="grpCount"></strong> salidas distintas. Cada una lleva su propia etiqueta y su propio destino.
+      One package, <strong id="grpCount"></strong> separate shipments. Each one has its own label and destination.
     </p>
     <div class="grp-list" id="grpList"></div>
     <div class="modal-actions">
-      <button class="btn" onclick="closeGroupScanModal()">Cerrar</button>
+      <button class="btn" onclick="closeGroupScanModal()">Close</button>
       <button class="btn btn-primary" id="grpReceiveBtn" style="min-width:190px;"></button>
     </div>
   </div>
@@ -1144,13 +1144,13 @@
 <!-- Modal: shipping one order out of a consolidated box -->
 <div class="modal-backdrop" id="shipGroupModal">
   <div class="modal-box" style="max-width: 620px;">
-    <h3>🚚 Faltan órdenes de esta misma caja</h3>
+    <h3>🚚 Orders from this box are still pending</h3>
     <div id="shipGrpNote" class="grp-note"></div>
-    <p style="color:var(--muted); font-size:13px; margin:4px 0 0 0;">Todavía sin despachar:</p>
+    <p style="color:var(--muted); font-size:13px; margin:4px 0 0 0;">Not shipped yet:</p>
     <div class="grp-list" id="shipGrpList"></div>
     <div class="modal-actions">
-      <button class="btn" onclick="closeShipGroupModal()">Cancelar</button>
-      <button class="btn btn-primary" id="shipGrpConfirmBtn" style="min-width:200px;">✓ Despachar solo esta</button>
+      <button class="btn" onclick="closeShipGroupModal()">Cancel</button>
+      <button class="btn btn-primary" id="shipGrpConfirmBtn" style="min-width:200px;">✓ Ship only this one</button>
     </div>
   </div>
 </div>
@@ -1353,22 +1353,22 @@
 <!-- Modal: pick a STOCK order (Day 10) — scan the product, choose the bin -->
 <div class="modal-backdrop" id="pickModal">
   <div class="modal-box" style="max-width: 520px;">
-    <h3>📦 Pick de inventario</h3>
+    <h3>📦 Inventory pick</h3>
     <div style="background:#f8fafc; padding:12px 14px; border-radius:10px; margin:12px 0 4px 0; font-size:13px; line-height:1.7;">
-      <div>Orden: <strong id="pickOrder" style="font-family:'DM Mono'">—</strong></div>
-      <div>SKU: <strong id="pickSku" style="font-family:'DM Mono'">—</strong> · Cantidad: <strong id="pickQty">—</strong></div>
+      <div>Order: <strong id="pickOrder" style="font-family:'DM Mono'">—</strong></div>
+      <div>SKU: <strong id="pickSku" style="font-family:'DM Mono'">—</strong> · Quantity: <strong id="pickQty">—</strong></div>
       <div id="pickFree" style="color:var(--muted); font-size:12px;"></div>
     </div>
-    <p style="margin-top:12px;">1. Escanea el producto (SKU o código de barras)</p>
-    <input id="pickScan" placeholder="Escanear producto…" autocomplete="off">
-    <p style="margin-top:12px;">2. Bin de donde lo sacas</p>
+    <p style="margin-top:12px;">1. Scan the product (SKU or barcode)</p>
+    <input id="pickScan" placeholder="Scan product…" autocomplete="off">
+    <p style="margin-top:12px;">2. Bin you are taking it from</p>
     <div class="pick-bins" id="pickBins"></div>
-    <input id="pickLocation" placeholder="Escanear o escribir el bin (ej. F0301)" autocomplete="off" style="text-transform:uppercase;">
+    <input id="pickLocation" placeholder="Scan or type the bin (e.g. F0301)" autocomplete="off" style="text-transform:uppercase;">
     <div class="pick-msg" id="pickMsg"></div>
     <div class="modal-actions">
-      <button class="btn" onclick="closePickModal()">Cancelar</button>
-      <button class="btn" id="pickForceBtn" style="display:none; background:#fef3c7; color:#92400e; border:1px solid #fde68a;">Sí, lo saqué de ahí</button>
-      <button class="btn btn-primary" id="pickConfirmBtn">✓ Confirmar pick</button>
+      <button class="btn" onclick="closePickModal()">Cancel</button>
+      <button class="btn" id="pickForceBtn" style="display:none; background:#fef3c7; color:#92400e; border:1px solid #fde68a;">Yes, I took it from there</button>
+      <button class="btn btn-primary" id="pickConfirmBtn">✓ Confirm pick</button>
     </div>
   </div>
 </div>
@@ -1376,17 +1376,17 @@
 <!-- Modal: packaging used (asked when shipping an order with no packaging confirmed) -->
 <div class="modal-backdrop" id="packModal">
   <div class="modal-box" style="max-width: 560px;">
-    <h3>📦 ¿En qué empaque sale?</h3>
+    <h3>📦 Which packaging is it shipping in?</h3>
     <div style="background:#f8fafc; padding:12px 14px; border-radius:10px; margin:12px 0 4px 0;">
       <div id="packModalOrder" style="font-family:'DM Mono',monospace; font-weight:600; font-size:13px;"></div>
       <div id="packModalContent" style="font-size:13px; margin-top:4px;"></div>
     </div>
     <div id="packModalCard"></div>
-    <p style="margin:6px 0 0 0;">Toca el empaque que usaste. Con eso se despacha la orden.</p>
+    <p style="margin:6px 0 0 0;">Tap the packaging you used. That ships the order.</p>
     <div class="pack-grid" id="packModalGrid"></div>
     <div class="modal-actions" style="justify-content:space-between; align-items:center;">
-      <button class="pack-link" id="packModalSkip" title="Solo si de verdad no aplica ninguno">Despachar sin registrar empaque</button>
-      <button class="btn" onclick="closePackModal()">Cancelar</button>
+      <button class="pack-link" id="packModalSkip" title="Only if none of them really applies">Ship without recording packaging</button>
+      <button class="btn" onclick="closePackModal()">Cancel</button>
     </div>
   </div>
 </div>
@@ -1394,28 +1394,28 @@
 <!-- Modal: packaging stock -->
 <div class="modal-backdrop" id="packStockModal">
   <div class="modal-box" style="max-width: 900px; max-height: 92vh; overflow-y: auto;">
-    <h3>🗃 Empaques · existencia y consumo</h3>
-    <p>Existencia = último conteo + compras y ajustes posteriores − cajas usadas en órdenes despachadas. Solo descuenta lo que sale por Dropshipments; si usas cajas para otra cosa, regístralo como ajuste.</p>
+    <h3>🗃 Packaging · stock and usage</h3>
+    <p>On hand = last count + later purchases and adjustments − boxes used on shipped orders. Only Dropshipments usage is deducted; if you use boxes for anything else, record it as an adjustment.</p>
     <div id="psBody"><div class="loading-state">Loading</div></div>
     <div class="ps-form">
-      <div><label>Empaque</label><select id="psCode"></select></div>
-      <div><label>Movimiento</label>
+      <div><label>Packaging</label><select id="psCode"></select></div>
+      <div><label>Movement</label>
         <select id="psKind">
-          <option value="purchase">Compra (entrada)</option>
-          <option value="count">Conteo físico (fija la existencia)</option>
-          <option value="adjust">Ajuste (+ o −)</option>
+          <option value="purchase">Purchase (in)</option>
+          <option value="count">Physical count (sets on hand)</option>
+          <option value="adjust">Adjustment (+ or −)</option>
         </select></div>
-      <div><label>Cantidad</label><input id="psQty" type="number" step="1" placeholder="0"></div>
-      <div id="psCostWrap"><label>Costo unit. $</label><input id="psCost" type="number" step="0.01" min="0" placeholder="opcional"></div>
-      <div><label>Nota</label><input id="psNote" maxlength="300" placeholder="Ej.: compra TotalPack, cajas dañadas…"></div>
-      <div><button class="btn btn-primary" id="psSave">Guardar</button></div>
+      <div><label>Quantity</label><input id="psQty" type="number" step="1" placeholder="0"></div>
+      <div id="psCostWrap"><label>Unit cost $</label><input id="psCost" type="number" step="0.01" min="0" placeholder="optional"></div>
+      <div><label>Note</label><input id="psNote" maxlength="300" placeholder="e.g. TotalPack purchase, damaged boxes…"></div>
+      <div><button class="btn btn-primary" id="psSave">Save</button></div>
     </div>
-    <div class="ps-sub">Consumo por cliente · últimos 30 días</div>
+    <div class="ps-sub">Usage by client · last 30 days</div>
     <div id="psClients" class="ps-moves"></div>
-    <div class="ps-sub">Últimos movimientos</div>
+    <div class="ps-sub">Latest movements</div>
     <div id="psMoves" class="ps-moves"></div>
     <div class="modal-actions">
-      <button class="btn" onclick="closePackStockModal()">Cerrar</button>
+      <button class="btn" onclick="closePackStockModal()">Close</button>
     </div>
   </div>
 </div>
@@ -1423,7 +1423,7 @@
 <!-- Modal: void order -->
 <div class="modal-backdrop" id="voidModal">
   <div class="modal-box" style="max-width: 540px;">
-    <h3>🗑 Anular orden</h3>
+    <h3>🗑 Void order</h3>
     <div class="void-box" style="margin:12px 0;">
       <div><strong id="voidTracking" style="font-family:'DM Mono',monospace;"></strong></div>
       <div id="voidOrder" style="font-family:'DM Mono',monospace; font-size:12px; margin-top:2px;"></div>
@@ -1431,16 +1431,16 @@
       <div id="voidClient" style="font-size:12px; color:#6b7280; margin-top:2px;"></div>
     </div>
     <div id="voidSiblings" class="grp-note" style="display:none;"></div>
-    <p>La orden sale de todas las listas y ya no se puede recibir ni despachar. Queda guardada en la pestaña <strong>Voided</strong> con el motivo y quién la anuló. Su etiqueta de salida queda libre para otra orden.</p>
-    <label style="display:block; font-size:12px; font-weight:600; color:var(--fr-navy); margin-top:12px;">Motivo (obligatorio)</label>
-    <textarea id="voidReason" maxlength="500" placeholder="Ej.: orden duplicada por el cliente, venta cancelada, correo enviado por error…"></textarea>
+    <p>The order leaves every list and can no longer be received or shipped. It stays in the <strong>Voided</strong> tab with the reason and who voided it. Its outbound label is freed for another order.</p>
+    <label style="display:block; font-size:12px; font-weight:600; color:var(--fr-navy); margin-top:12px;">Reason (required)</label>
+    <textarea id="voidReason" maxlength="500" placeholder="e.g. duplicate order from the client, sale cancelled, email sent by mistake…"></textarea>
     <label id="voidKeepWrap" style="display:none; margin-top:10px; font-size:12.5px; color:var(--text); cursor:pointer;">
       <input type="checkbox" id="voidKeepInbound" style="width:auto; margin:0 6px 0 0; vertical-align:middle;">
-      El paquete sí está en el almacén: mantener su línea de recepción (Inbound) en facturación
+      The package is in the warehouse: keep its receiving (Inbound) line for billing
     </label>
     <div class="modal-actions">
-      <button class="btn" onclick="closeVoidModal()">No anular</button>
-      <button class="btn btn-void" id="voidConfirmBtn" style="min-width:150px;">Anular orden</button>
+      <button class="btn" onclick="closeVoidModal()">Don't void</button>
+      <button class="btn btn-void" id="voidConfirmBtn" style="min-width:150px;">Void order</button>
     </div>
   </div>
 </div>
@@ -1609,7 +1609,7 @@
       }
       // Day 10: a stock order ships even if SkuVault refused the move — say so loudly.
       if (j.skuvault && j.skuvault.ok === false && !j.skuvault.skipped) {
-        toast(`${action === "ship" ? "Despachada" : "Revertida"}, pero SkuVault NO se actualizó: ${j.skuvault.error || "error"}. Reintenta desde el detalle.`, { error: true, ms: 10000 });
+        toast(`${action === "ship" ? "Shipped" : "Reverted"}, but SkuVault was NOT updated: ${j.skuvault.error || "error"}. Retry from the detail panel.`, { error: true, ms: 10000 });
       } else {
         toast(actionMessage(action, row.tracking_number));
       }
@@ -1619,7 +1619,7 @@
         // Day 10: stock orders are picked, not received.
         openPickModal(id);
       } else if (e.message && (e.message.includes("ORPHAN_NO_DOCS") || e.message.includes("no email/label"))) {
-        toast("Recibido físico, pero sin email/label → queda en Orphans hasta el match.", { error: true });
+        toast("Physically received, but no email/label → it stays in Orphans until matched.", { error: true });
       } else if (e.payload && e.payload.code === "NO_OUTBOUND") {
         // Day 7: shipping a package with no outbound tracking. Open Link
         // Outbound so the normal path is one scan away; the override is a
@@ -1661,10 +1661,10 @@
   // Small chip for the list.
   function packChip(r) {
     if (!r || r.status === "cancelled" || r.status === "orphan") return "";
-    if (r.pack_used) return `<span class="pack-chip used" title="Empaque usado">✓ ${escapeHtml(packLabel(r.pack_used))}</span>`;
+    if (r.pack_used) return `<span class="pack-chip used" title="Packaging used">✓ ${escapeHtml(packLabel(r.pack_used))}</span>`;
     if (r.status === "shipped") return "";
-    if (r.pack_status === "ready" && r.pack_suggested) return `<span class="pack-chip" title="Empaque sugerido">${escapeHtml(packLabel(r.pack_suggested))}</span>`;
-    if (r.pack_status === "measure") return `<span class="pack-chip measure" title="Sin medidas confiables: medir el producto">MEDIR</span>`;
+    if (r.pack_status === "ready" && r.pack_suggested) return `<span class="pack-chip" title="Suggested packaging">${escapeHtml(packLabel(r.pack_suggested))}</span>`;
+    if (r.pack_status === "measure") return `<span class="pack-chip measure" title="No reliable dimensions: measure the product">MEASURE</span>`;
     if (r.pack_status === "queued") return `<span class="pack-chip wait" title="Buscando medidas…">⏳</span>`;
     return "";
   }
@@ -1675,45 +1675,45 @@
     const info = r.pack_info || {};
     const tags =
       (tierOf(r) === "vip" ? `<span class="pk-tag vip">VIP · SIEMPRE CAJA</span>` : "") +
-      (info.fragile ? `<span class="pk-tag frag">FRÁGIL</span>` : "") +
-      (info.liquid ? `<span class="pk-tag liq">LÍQUIDO</span>` : "");
+      (info.fragile ? `<span class="pk-tag frag">FRAGILE</span>` : "") +
+      (info.liquid ? `<span class="pk-tag liq">LIQUID</span>` : "");
     const dimsTxt = (info.l_in && info.w_in && info.h_in)
-      ? `Producto: ${fmtIn(info.l_in)}×${fmtIn(info.w_in)}×${fmtIn(info.h_in)}"${info.units > 1 ? ` × ${info.units} u.` : ""}${info.weight_lb ? ` · ${fmtIn(info.weight_lb)} lb` : ""}`
+      ? `Product: ${fmtIn(info.l_in)}×${fmtIn(info.w_in)}×${fmtIn(info.h_in)}"${info.units > 1 ? ` × ${info.units} u.` : ""}${info.weight_lb ? ` · ${fmtIn(info.weight_lb)} lb` : ""}`
       : "";
-    const src = info.source === "memory_confirmed" ? "Ya se empacó así antes"
-              : info.source === "memory_canonical" ? "Mismo producto empacado antes"
-              : info.source === "memory_dims" ? "Medidas guardadas"
-              : info.source === "ai_web" ? "Medidas buscadas en la web" : "";
+    const src = info.source === "memory_confirmed" ? "Packed this way before"
+              : info.source === "memory_canonical" ? "Same product packed before"
+              : info.source === "memory_dims" ? "Saved dimensions"
+              : info.source === "ai_web" ? "Dimensions found on the web" : "";
 
     if (r.pack_used) {
       return `<div class="pack-card used">
         <div class="pk-big">✓ ${escapeHtml(packLabel(r.pack_used))}</div>
-        <div class="pk-meta">${tags}<strong>Empaque usado</strong> ${escapeHtml(packDims(r.pack_used))}<br>
+        <div class="pk-meta">${tags}<strong>Packaging used</strong> ${escapeHtml(packDims(r.pack_used))}<br>
           ${r.pack_confirmed_by ? `Confirmado por ${escapeHtml(r.pack_confirmed_by)}` : ""}${r.pack_suggested && r.pack_suggested !== r.pack_used ? ` · sugerido: ${escapeHtml(packLabel(r.pack_suggested))}` : ""}</div>
       </div>`;
     }
     if (r.pack_status === "ready" && r.pack_suggested) {
       return `<div class="pack-card">
         <div class="pk-big">${escapeHtml(packLabel(r.pack_suggested))}</div>
-        <div class="pk-meta">${tags}<strong>Empaque sugerido</strong> ${escapeHtml(packDims(r.pack_suggested))}<br>
+        <div class="pk-meta">${tags}<strong>Suggested packaging</strong> ${escapeHtml(packDims(r.pack_suggested))}<br>
           ${[dimsTxt, src].filter(Boolean).map(escapeHtml).join(" · ")}${info.why ? `<br><em>${escapeHtml(info.why)}</em>` : ""}</div>
       </div>`;
     }
     if (r.pack_status === "measure") {
       return `<div class="pack-card measure">
-        <div class="pk-big">MEDIR</div>
-        <div class="pk-meta">${tags}<strong>Sin sugerencia confiable.</strong><br>${escapeHtml(info.why || "Mide el producto y elige el empaque.")}</div>
+        <div class="pk-big">MEASURE</div>
+        <div class="pk-meta">${tags}<strong>No reliable suggestion.</strong><br>${escapeHtml(info.why || "Measure the product and pick the packaging.")}</div>
       </div>`;
     }
     if (r.pack_status === "failed") {
       return `<div class="pack-card measure">
-        <div class="pk-big">MEDIR</div>
-        <div class="pk-meta">${tags}<strong>No se pudo buscar el producto.</strong><br>${escapeHtml((info.error || "").slice(0, 120))}</div>
+        <div class="pk-big">MEASURE</div>
+        <div class="pk-meta">${tags}<strong>Could not look up the product.</strong><br>${escapeHtml((info.error || "").slice(0, 120))}</div>
       </div>`;
     }
     return `<div class="pack-card wait">
       <div class="pk-big">⏳ Buscando…</div>
-      <div class="pk-meta">${tags}La sugerencia de empaque todavía no está lista. Puedes elegir el empaque tú mismo.</div>
+      <div class="pk-meta">${tags}The packaging suggestion is not ready yet. You can pick the packaging yourself.</div>
     </div>`;
   }
 
@@ -1750,7 +1750,7 @@
       if (j.row) mergeRow(id, j.row);
       renderRows();
       refreshDrawerIfOpen(id);
-      toast(`Empaque: ${packLabel(code)}`);
+      toast(`Packaging: ${packLabel(code)}`);
     } catch (e) {
       toast(e.message, { error: true });
     }
@@ -1767,7 +1767,7 @@
       toast("Buscando medidas… tarda cerca de medio minuto");
       watchPack([id]);
     } catch (e) {
-      toast("No se pudo pedir la sugerencia: " + e.message, { error: true });
+      toast("Could not request the suggestion: " + e.message, { error: true });
     }
   };
 
@@ -1833,15 +1833,15 @@
   function renderPackStock(j) {
     const rows = j.stock || [];
     $("#psBody").innerHTML = `<table class="ps-table">
-      <thead><tr><th>Empaque</th><th>Existencia</th><th>Mínimo</th><th>Usadas 7 d</th><th>Usadas 30 d</th><th>Alcanza</th><th>Costo material 30 d</th></tr></thead>
+      <thead><tr><th>Packaging</th><th>On hand</th><th>Minimum</th><th>Used 7 d</th><th>Used 30 d</th><th>Lasts</th><th>Material cost 30 d</th></tr></thead>
       <tbody>${rows.map(s => {
         const daily = s.used_30d / 30;
-        const days = !s.tracked ? "—" : daily > 0 ? (s.on_hand <= 0 ? "0 días" : `${Math.floor(s.on_hand / daily)} días`) : "sin consumo";
+        const days = !s.tracked ? "—" : daily > 0 ? (s.on_hand <= 0 ? "0 days" : `${Math.floor(s.on_hand / daily)} days`) : "no usage";
         const dims = packDims(s.code);
         return `<tr class="${psIsLow(s) ? "low" : ""} ${s.tracked ? "" : "untracked"}">
           <td>${escapeHtml(s.label)}${dims ? `<small>${escapeHtml(dims)}</small>` : ""}</td>
           <td><span class="ps-onhand">${s.tracked ? s.on_hand : "—"}</span>${s.tracked ? "" : "<small>sin cargar</small>"}${psIsLow(s) ? "<small style='color:#dc2626;'>REPONER</small>" : ""}</td>
-          <td><input class="ps-min" type="number" min="0" step="1" value="${s.min_stock}" data-code="${s.code}" title="Avisar cuando la existencia llegue a este número"></td>
+          <td><input class="ps-min" type="number" min="0" step="1" value="${s.min_stock}" data-code="${s.code}" title="Alert when on hand reaches this number"></td>
           <td>${s.used_7d}</td><td>${s.used_30d}</td><td>${days}</td>
           <td>${s.kit_cost > 0 ? money(s.used_30d * s.kit_cost) : "—"}</td>
         </tr>`;
@@ -1849,7 +1849,7 @@
     $$("#psBody input.ps-min").forEach(inp => inp.addEventListener("change", async () => {
       try {
         await apiPost({ action: "pack_min", pack_code: inp.dataset.code, min_stock: Number(inp.value), operator: state.operator });
-        toast(`Mínimo de ${packLabel(inp.dataset.code)}: ${inp.value}`);
+        toast(`Minimum for ${packLabel(inp.dataset.code)}: ${inp.value}`);
         loadPackStock();
       } catch (e) { toast(e.message, { error: true }); }
     }));
@@ -1860,11 +1860,11 @@
     $("#psClients").innerHTML = Object.keys(bc).length
       ? Object.entries(bc).map(([name, packs]) => `<strong>${escapeHtml(name)}</strong>: ` +
           Object.entries(packs).sort().map(([c, n]) => `${escapeHtml(packLabel(c))} × ${n}`).join(" · ")).join("<br>")
-      : "<span>Todavía no hay órdenes despachadas con empaque confirmado.</span>";
-    const KIND = { purchase: "Compra", count: "Conteo", adjust: "Ajuste" };
+      : "<span>No shipped orders with confirmed packaging yet.</span>";
+    const KIND = { purchase: "Purchase", count: "Count", adjust: "Adjustment" };
     $("#psMoves").innerHTML = (j.moves || []).length
       ? j.moves.map(m => `<span>${fmtDateTime(m.created_at)}</span> · ${KIND[m.kind] || m.kind} · <strong>${escapeHtml(packLabel(m.pack_code))}</strong> ${m.kind === "count" ? "= " : (m.qty > 0 ? "+" : "")}${m.qty}${m.unit_cost != null ? ` a ${money(m.unit_cost)}` : ""}${m.note ? ` · ${escapeHtml(m.note)}` : ""} <span>· ${escapeHtml(m.created_by || "")}</span>`).join("<br>")
-      : "<span>Sin movimientos. Carga la existencia con un Conteo físico o una Compra.</span>";
+      : "<span>No movements. Load the stock with a Physical count or a Purchase.</span>";
     $("#packLowDot").style.display = rows.some(psIsLow) ? "inline-block" : "none";
   }
   async function loadPackStock() {
@@ -1889,7 +1889,7 @@
   });
   $("#psSave").addEventListener("click", async () => {
     const qty = Number($("#psQty").value);
-    if ($("#psQty").value === "" || !Number.isInteger(qty)) { toast("Escribe la cantidad (número entero)", { error: true }); return; }
+    if ($("#psQty").value === "" || !Number.isInteger(qty)) { toast("Enter the quantity (whole number)", { error: true }); return; }
     const btn = $("#psSave"); btn.disabled = true;
     try {
       await apiPost({
@@ -1917,7 +1917,7 @@
     if (!row) { toast("Row not found", { error: true }); return; }
     _voidId = id;
     $("#voidTracking").textContent = row.tracking_number;
-    $("#voidOrder").textContent = row.order_id ? `Orden ${row.order_id}` : "Sin número de orden";
+    $("#voidOrder").textContent = row.order_id ? `Order ${row.order_id}` : "No order number";
     $("#voidContent").textContent = row.content || "—";
     $("#voidClient").textContent = `${row.client?.company || row.client?.name || row.config?.display_name || "—"} · status: ${row.status}`;
     $("#voidReason").value = "";
@@ -1926,9 +1926,9 @@
     const sibNote = $("#voidSiblings");
     if (sibs.length) {
       sibNote.style.display = "";
-      sibNote.innerHTML = `<strong>Este paquete trae ${sibs.length === 1 ? "otra orden que sigue activa" : `otras ${sibs.length} órdenes que siguen activas`}:</strong> ` +
-        sibs.map(x => `${escapeHtml(x.order_id || "sin orden")} (${escapeHtml(x.status)})`).join(", ") +
-        `. Solo se anula la que elegiste.`;
+      sibNote.innerHTML = `<strong>This package holds ${sibs.length === 1 ? "another order that is still active" : `${sibs.length} other orders that are still active`}:</strong> ` +
+        sibs.map(x => `${escapeHtml(x.order_id || "no order")} (${escapeHtml(x.status)})`).join(", ") +
+        `. Only the one you picked is voided.`;
     } else {
       sibNote.style.display = "none";
     }
@@ -1949,7 +1949,7 @@
     const id = _voidId;
     const reason = $("#voidReason").value.trim();
     if (reason.length < 5) {
-      toast("Escribe el motivo de la anulación", { error: true });
+      toast("Enter the reason for voiding", { error: true });
       $("#voidReason").focus();
       return;
     }
@@ -1967,9 +1967,9 @@
       closeDetail();
       // Reload: sibling orders of the same box were renumbered on the server.
       await loadRows();
-      toast(`Orden anulada · ${row ? shortTracking(row.tracking_number) : ""}${row && row.order_id ? " · " + row.order_id : ""}`);
+      toast(`Order voided · ${row ? shortTracking(row.tracking_number) : ""}${row && row.order_id ? " · " + row.order_id : ""}`);
     } catch (e) {
-      toast(e.message || "No se pudo anular", { error: true, ms: 6000 });
+      toast(e.message || "Could not void", { error: true, ms: 6000 });
     } finally {
       btn.disabled = false;
     }
@@ -1982,7 +1982,7 @@
   //   2. Override, if the barcode is unreadable/absent. Explicit confirm, and
   //      the backend stamps exception_reason so it shows up in a report.
   function handleNoOutbound(id, row) {
-    toast("Sin outbound tracking — escanea la etiqueta antes de despachar", { error: true });
+    toast("No outbound tracking — scan the label before shipping", { error: true });
     _shipAfterLink = id;
     linkOutboundForRow(id);
   }
@@ -2008,12 +2008,12 @@
     const row = state.rows.find(r => r.id === id);
     if (!row) return;
     const ok = confirm(
-      `Despachar SIN número de salida?\n\n` +
-      `Entrada: ${row.tracking_number}\n` +
-      `Orden: ${row.order_id || "—"}\n\n` +
-      `Este paquete quedará sin trazabilidad: no hay número que darle al cliente ` +
-      `ni con qué reclamar al carrier. Se registrará como excepción.\n\n` +
-      `Úsalo solo si el código de barras de la etiqueta no se puede leer.`
+      `Ship WITHOUT an outbound number?\n\n` +
+      `Inbound: ${row.tracking_number}\n` +
+      `Order: ${row.order_id || "—"}\n\n` +
+      `This package will have no traceability: no number to give the client ` +
+      `and nothing to claim with the carrier. It will be logged as an exception.\n\n` +
+      `Use this only if the label barcode cannot be read.`
     );
     if (!ok) return;
     _shipAfterLink = null;
@@ -2340,7 +2340,7 @@
       const right = r.pack_used
         ? `<span class="pack-chip used" style="justify-self:end;">✓ ${escapeHtml(packLabel(r.pack_used))}</span>`
         : `<select class="bs-pack" data-row-id="${r.id}">
-             <option value="">— empaque —</option>
+             <option value="">— packaging —</option>
              ${packOptionsFor(r).map(t => `<option value="${t.code}" ${r.pack_suggested === t.code ? "selected" : ""}>${escapeHtml(t.label)}${r.pack_suggested === t.code ? " (sugerido)" : ""}</option>`).join("")}
            </select>`;
       return `<div class="bs-row">${left}${right}</div>`;
@@ -2364,7 +2364,7 @@
       else { missing++; sel.style.borderColor = "#dc2626"; }
     });
     if (missing) {
-      toast(`Falta elegir el empaque de ${missing} orden${missing === 1 ? "" : "es"}`, { error: true });
+      toast(`Pick the packaging for ${missing} order${missing === 1 ? "" : "s"}`, { error: true });
       return;
     }
     _batchPacks = picks;
@@ -2450,16 +2450,16 @@
       // These are NEVER auto-confirmed in a batch: they have to be handled one
       // by one, so the operator sees each missing number.
       if (noPack.length === failures.length) {
-        toast(`${noPack.length} sin empaque confirmado. Ábrelas una por una y elige el empaque.`, { error: true });
+        toast(`${noPack.length} without confirmed packaging. Open them one by one and pick the packaging.`, { error: true });
       } else if (noOut.length === failures.length) {
-        toast(`${noOut.length} sin número de salida. Ábrelos uno por uno y escanea la etiqueta antes de despachar.`, { error: true });
+        toast(`${noOut.length} without an outbound number. Open them one by one and scan the label before shipping.`, { error: true });
       } else if (noOut.length && grouped.length + noOut.length === failures.length) {
-        toast(`${noOut.length} sin outbound · ${grouped.length} en cajas incompletas. Despáchalos individualmente.`, { error: true });
+        toast(`${noOut.length} without outbound · ${grouped.length} in incomplete boxes. Ship them one by one.`, { error: true });
       } else if (grouped.length === failures.length) {
         // Every failure is a partially-selected consolidated box. Say so
         // plainly instead of a generic "failed" — the operator needs to know
         // WHY, and that nothing is broken.
-        toast(`${failures.length} pertenecen a una caja con más órdenes sin despachar. Selecciónalas todas, o despáchalas una por una para confirmar.`, { error: true });
+        toast(`${failures.length} belong to a box with more unshipped orders. Select all of them, or ship them one by one to confirm.`, { error: true });
       } else if (failures.length < rows.length) {
         toast(`Shipped ${rows.length - failures.length} · ${failures.length} failed`, { error: true });
       } else {
@@ -3205,7 +3205,7 @@
       const inGroup = (r.group_total || 0) > 1;
       const rowClass = (selected ? "tbl-row selected" : "tbl-row") + (inGroup ? " in-group" : "") + (r.status === "cancelled" ? " is-voided" : "");
       const grpChip = inGroup
-        ? `<span class="grp-chip" title="Esta caja trae ${r.group_total} órdenes de salida">${r.group_seq || "?"} de ${r.group_total}</span>`
+        ? `<span class="grp-chip" title="This box holds ${r.group_total} outbound orders">${r.group_seq || "?"} of ${r.group_total}</span>`
         : "";
       const checkTitle = selectable
         ? `Select for batch action (status: ${r.status})`
@@ -3222,7 +3222,7 @@
           <div><span class="carrier-pill ${carrierClass(r.carrier)}">${escapeHtml(r.carrier || "—")}</span></div>
           <div style="font-size: 12px; color: var(--muted);">${escapeHtml(r.outbound_carrier || "—")}${platform}</div>
           <div class="content-cell">
-            ${r.is_stock ? `<span class="stk-chip" title="Sale del inventario del cliente (SkuVault)">STOCK</span>` : ""}${packChip(r)}${r.qty_boxes > 1 ? `<span class="content-qty">×${r.qty_boxes}</span>` : ""}
+            ${r.is_stock ? `<span class="stk-chip" title="Ships from the client's inventory (SkuVault)">STOCK</span>` : ""}${packChip(r)}${r.qty_boxes > 1 ? `<span class="content-qty">×${r.qty_boxes}</span>` : ""}
             ${r.content ? escapeHtml(r.content) : '<em style="color: #a0aec0;">no content parsed</em>'}${svChip(r)}
           </div>
           <div><span class="status-badge sb-${r.status}">${r.status === "cancelled" ? "voided" : r.status}</span></div>
@@ -3420,7 +3420,7 @@
     const voidBox = r.status === "cancelled"
       ? `<div class="detail-row"><span class="k">Voided</span>
            <div class="void-box">
-             <strong>${escapeHtml(r.cancel_reason || "sin motivo")}</strong><br>
+             <strong>${escapeHtml(r.cancel_reason || "no reason")}</strong><br>
              ${escapeHtml(r.cancelled_by || "—")} · ${fmtDateTime(r.cancelled_at)}
            </div>
          </div>` : "";
@@ -3432,9 +3432,9 @@
     const packBlock = showPack
       ? `<div class="detail-row"><span class="k">Packaging</span>
            ${packCardHtml(r)}
-           <div style="font-size:11.5px; color:var(--muted);">${r.pack_used ? "¿Usaste otro? Tócalo para corregir:" : "Toca el empaque que usaste:"}</div>
+           <div style="font-size:11.5px; color:var(--muted);">${r.pack_used ? "Used a different one? Tap it to correct:" : "Tap the packaging you used:"}</div>
            <div class="pack-grid">${packGridHtml(r, "confirmPack")}</div>
-           ${canRetry ? `<div style="margin-top:8px;"><button class="pack-link" onclick="requeuePack('${r.id}')">↻ Buscar medidas de nuevo</button></div>` : ""}
+           ${canRetry ? `<div style="margin-top:8px;"><button class="pack-link" onclick="requeuePack('${r.id}')">↻ Look up dimensions again</button></div>` : ""}
          </div>` : "";
 
     $("#dBody").innerHTML = `
@@ -3446,11 +3446,11 @@
       <div class="detail-row"><span class="k">Stock order</span><span class="v"><span class="stk-chip">STOCK</span><span class="mono">${escapeHtml(r.sku || "—")}</span> × ${r.qty || 1}</span></div>
       <div class="detail-row"><span class="k">Pick location</span><span class="v mono">${escapeHtml(r.pick_location || "—")}</span></div>
       <div class="detail-row"><span class="k">SkuVault</span><span class="v">${
-        r.sv_status === "removed"  ? `✓ descontado ${fmtDateTime(r.sv_removed_at)}`
-      : r.sv_status === "failed"   ? `<span style="color:#991b1b;">✗ no se descontó — ${escapeHtml(r.sv_error || "")}</span>`
-      : r.sv_status === "sending"  ? "enviando…"
-      : r.sv_status === "restored" ? "↶ devuelto al bin"
-      : "se descuenta al despachar"}${r.sv_error && r.sv_status === "removed" ? `<br><small style="color:#92400e;">${escapeHtml(r.sv_error)}</small>` : ""}</span></div>`
+        r.sv_status === "removed"  ? `✓ deducted ${fmtDateTime(r.sv_removed_at)}`
+      : r.sv_status === "failed"   ? `<span style="color:#991b1b;">✗ not deducted — ${escapeHtml(r.sv_error || "")}</span>`
+      : r.sv_status === "sending"  ? "sending…"
+      : r.sv_status === "restored" ? "↶ returned to bin"
+      : "deducted when shipped"}${r.sv_error && r.sv_status === "removed" ? `<br><small style="color:#92400e;">${escapeHtml(r.sv_error)}</small>` : ""}</span></div>`
       : `<div class="detail-row"><span class="k">Inbound carrier</span><span class="v">${escapeHtml(r.carrier || "—")}</span></div>`}
       <div class="detail-row"><span class="k">Content</span><span class="v">${r.content ? escapeHtml(r.content) : '<em>no content parsed</em>'}</span></div>
       <div class="detail-row"><span class="k">Qty boxes</span><span class="v mono">${r.qty_boxes || 1}</span></div>
@@ -3460,7 +3460,7 @@
       ${r.outbound_tracking
         ? `<div class="detail-row"><span class="k">Outbound tracking</span><span class="v mono">${escapeHtml(r.outbound_tracking)}</span></div>`
         : ((r.status === "received" || r.status === "labeled")
-          ? `<div class="detail-row"><span class="k">Outbound tracking</span><span class="v"><button class="btn" onclick="linkOutboundForRow('${r.id}')" style="font-size:12px; padding:5px 12px; background:#dbeafe; color:#1e40af; border:1px solid #bfdbfe;">🔗 Scan to link</button>${r.status === "labeled" ? `<button class="btn" onclick="shipWithoutOutbound('${r.id}')" title="Solo si el código de barras no se puede leer" style="font-size:12px; padding:5px 12px; margin-left:8px; background:#fef3c7; color:#92400e; border:1px solid #fde68a;">⚠️ Despachar sin outbound</button>` : ""}</span></div>`
+          ? `<div class="detail-row"><span class="k">Outbound tracking</span><span class="v"><button class="btn" onclick="linkOutboundForRow('${r.id}')" style="font-size:12px; padding:5px 12px; background:#dbeafe; color:#1e40af; border:1px solid #bfdbfe;">🔗 Scan to link</button>${r.status === "labeled" ? `<button class="btn" onclick="shipWithoutOutbound('${r.id}')" title="Only if the barcode cannot be read" style="font-size:12px; padding:5px 12px; margin-left:8px; background:#fef3c7; color:#92400e; border:1px solid #fde68a;">⚠️ Ship without outbound</button>` : ""}</span></div>`
           : "")}
       ${exceptionBox}
 
@@ -3490,13 +3490,13 @@
       return `<div class="action-bar">
         <button class="btn btn-primary btn-lg" onclick="openPickModal('${id}')">📦 Pick</button>
         <button class="btn btn-danger" onclick="openReasonModal('${id}')">Flag exception</button>
-        <button class="btn btn-danger" onclick="openVoidModal('${id}')" title="Anular esta orden (duplicada, venta cancelada…)">🗑 Anular</button>
+        <button class="btn btn-danger" onclick="openVoidModal('${id}')" title="Void this order (duplicate, sale cancelled…)">🗑 Void</button>
       </div>`;
     }
     if (r.is_stock && r.status === "exception") {
       return `<div class="action-bar">
         <button class="btn btn-primary" onclick="doAction('${id}','resolve')">✓ Resolve → pending</button>
-        <button class="btn btn-danger" onclick="openVoidModal('${id}')" title="Anular esta orden (duplicada, venta cancelada…)">🗑 Anular</button>
+        <button class="btn btn-danger" onclick="openVoidModal('${id}')" title="Void this order (duplicate, sale cancelled…)">🗑 Void</button>
       </div>`;
     }
     if (r.is_stock && r.status === "shipped" && (r.sv_status === "failed" || r.sv_status == null)) {
@@ -3512,7 +3512,7 @@
         return `<div class="action-bar">
           <button class="btn btn-primary btn-lg" onclick="doAction('${id}','receive')">📦 Mark received</button>
           <button class="btn btn-danger" onclick="openReasonModal('${id}')">Flag exception</button>
-          <button class="btn btn-danger" onclick="openVoidModal('${id}')" title="Anular esta orden (duplicada, venta cancelada…)">🗑 Anular</button>
+          <button class="btn btn-danger" onclick="openVoidModal('${id}')" title="Void this order (duplicate, sale cancelled…)">🗑 Void</button>
         </div>`;
 
       case "received":
@@ -3520,7 +3520,7 @@
           <button class="btn btn-primary btn-lg" onclick="printAndLabel('${id}')" ${hasLabel ? "" : "disabled title='No label available'"}>🖨 Print label</button>
           <button class="btn" onclick="doAction('${id}','revert')" title="Back to pending">↶ Revert</button>
           <button class="btn btn-danger" onclick="openReasonModal('${id}')">Flag</button>
-          <button class="btn btn-danger" onclick="openVoidModal('${id}')" title="Anular esta orden (duplicada, venta cancelada…)">🗑 Anular</button>
+          <button class="btn btn-danger" onclick="openVoidModal('${id}')" title="Void this order (duplicate, sale cancelled…)">🗑 Void</button>
         </div>`;
 
       case "labeled":
@@ -3528,7 +3528,7 @@
           <button class="btn btn-primary btn-lg" onclick="doAction('${id}','ship')">🚚 Mark shipped</button>
           <button class="btn" onclick="printAndLabel('${id}')" title="Reprint label">🖨 Reprint</button>
           <button class="btn" onclick="doAction('${id}','revert')" title="Back to received">↶ Revert</button>
-          <button class="btn btn-danger" onclick="openVoidModal('${id}')" title="Anular esta orden (duplicada, venta cancelada…)">🗑 Anular</button>
+          <button class="btn btn-danger" onclick="openVoidModal('${id}')" title="Void this order (duplicate, sale cancelled…)">🗑 Void</button>
         </div>`;
 
       case "shipped":
@@ -3548,7 +3548,7 @@
         return `<div class="action-bar">
           <button class="btn btn-primary" onclick="doAction('${id}','resolve')">✓ Resolve → pending</button>
           <button class="btn btn-primary" onclick="doAction('${id}','receive')">📦 Receive directly</button>
-          <button class="btn btn-danger" onclick="openVoidModal('${id}')" title="Anular esta orden (duplicada, venta cancelada…)">🗑 Anular</button>
+          <button class="btn btn-danger" onclick="openVoidModal('${id}')" title="Void this order (duplicate, sale cancelled…)">🗑 Void</button>
         </div>`;
 
       case "cancelled":
@@ -3587,7 +3587,7 @@
         <div class="grp-seq">${r.group_seq || "?"}</div>
         <div>
           <div class="grp-cnt">${packChip(r)}${escapeHtml(r.content || "sin contenido")}</div>
-          <div class="grp-ord">${escapeHtml(r.order_id || "sin orden")}</div>
+          <div class="grp-ord">${escapeHtml(r.order_id || "no order")}</div>
         </div>
         <div><span class="status-badge sb-${r.status}">${r.status}</span></div>
       </div>`;
@@ -3599,7 +3599,7 @@
     const declared = (group && group.declared) || _grpRows[0]?.group_total || _grpRows.length;
 
     $("#grpTracking").textContent = _grpRows[0]?.tracking_number || "";
-    $("#grpCount").textContent = `${declared} órdenes`;
+    $("#grpCount").textContent = `${declared} orders`;
     $("#grpList").innerHTML = _grpRows
       .map(r => grpItemHtml(r, r.status !== "pending" && r.status !== "exception"))
       .join("");
@@ -3610,9 +3610,9 @@
     const missing = group && group.missing ? group.missing : Math.max(0, declared - _grpRows.length);
     if (missing > 0) {
       note.style.display = "";
-      note.innerHTML = `<strong>Caja de ${declared} órdenes — ${_grpRows.length} registrada${_grpRows.length === 1 ? "" : "s"} hasta ahora.</strong><br>
-        Puedes recibir ${_grpRows.length === 1 ? "la que está" : `las ${_grpRows.length} que están`} aquí.
-        ${missing === 1 ? "La que falta aparecerá" : `Las ${missing} que faltan aparecerán`} cuando llegue su correo — no hay que hacer nada más.`;
+      note.innerHTML = `<strong>Box with ${declared} orders — ${_grpRows.length} registered so far.</strong><br>
+        You can receive ${_grpRows.length === 1 ? "the one that is" : `the ${_grpRows.length} that are`} here.
+        ${missing === 1 ? "The missing one will appear" : `The ${missing} missing ones will appear`} when their email arrives — nothing else to do.`;
     } else {
       note.style.display = "none";
     }
@@ -3622,8 +3622,8 @@
     if (receivable.length) {
       btn.style.display = "";
       btn.textContent = receivable.length === 1
-        ? "✓ Recibir esta orden"
-        : `✓ Recibir las ${receivable.length}`;
+        ? "✓ Receive this order"
+        : `✓ Receive all ${receivable.length}`;
       btn.onclick = () => receiveGroup(receivable.map(r => r.id));
     } else {
       btn.style.display = "none";
@@ -3659,8 +3659,8 @@
     closeGroupScanModal();
     renderRows();
     renderCounts();
-    if (failed) toast(`${ok} recibida(s), ${failed} con error`, { error: true });
-    else toast(`${ok} órden${ok === 1 ? "" : "es"} recibida${ok === 1 ? "" : "s"} · 1 caja`);
+    if (failed) toast(`${ok} received, ${failed} with errors`, { error: true });
+    else toast(`${ok} order${ok === 1 ? "" : "s"} received · 1 box`);
   }
 
   // Shown when shipping one order while siblings from the same box are still
@@ -3669,8 +3669,8 @@
     const pending = payload.pending || [];
     const total = payload.group_total || (pending.length + 1);
     $("#shipGrpNote").innerHTML =
-      `<strong>Esta caja trae ${total} órdenes.</strong><br>
-       Al despachar esta quedan <strong>${pending.length}</strong> sin despachar. No cierres la caja todavía.`;
+      `<strong>This box holds ${total} orders.</strong><br>
+       After shipping this one, <strong>${pending.length}</strong> remain unshipped. Don't close the box yet.`;
     $("#shipGrpList").innerHTML = pending.map(r => grpItemHtml(r, false)).join("");
     const btn = $("#shipGrpConfirmBtn");
     btn.onclick = () => {
@@ -3801,7 +3801,7 @@
           // Day 8: the only order(s) under this tracking were voided. Say so —
           // do NOT offer to create an orphan for it.
           const v = j.voided[0];
-          toast(`Orden ANULADA${v.order_id ? " · " + v.order_id : ""} — no procesar. Motivo: ${v.cancel_reason || "—"}. Aparta el paquete y consulta.`, { error: true, ms: 9000 });
+          toast(`Order VOIDED${v.order_id ? " · " + v.order_id : ""} — do not process. Reason: ${v.cancel_reason || "—"}. Set the package aside and ask.`, { error: true, ms: 9000 });
           return;
         }
       } catch (err) {
@@ -3820,7 +3820,7 @@
       }
       if (match.is_stock && match.status === "exception") {
         highlightAndOpen(match);
-        toast(`Orden de stock en excepción: ${match.exception_reason || "revisa el detalle"}`, { error: true, ms: 8000 });
+        toast(`Stock order in exception: ${match.exception_reason || "check the detail"}`, { error: true, ms: 8000 });
         return;
       }
 
@@ -4053,7 +4053,7 @@
     $("#pickOrder").textContent = r.order_id || "—";
     $("#pickSku").textContent = r.sku || "—";
     $("#pickQty").textContent = r.qty || 1;
-    $("#pickFree").textContent = "Buscando ubicaciones…";
+    $("#pickFree").textContent = "Looking up locations…";
     $("#pickScan").value = "";
     $("#pickLocation").value = "";
     $("#pickBins").innerHTML = "";
@@ -4063,11 +4063,11 @@
     setTimeout(() => $("#pickScan").focus(), 60);
     try {
       const s = await apiGet({ action: "stock", id });
-      const synced = s.mirror_synced_at ? ` · espejo SkuVault ${fmtDateTime(s.mirror_synced_at)}` : "";
-      $("#pickFree").textContent = `Disponibles para esta orden: ${Math.max(0, s.free)} (en SkuVault ${s.on_hand}, comprometidas en otras órdenes ${s.held})${synced}`;
+      const synced = s.mirror_synced_at ? ` · SkuVault mirror ${fmtDateTime(s.mirror_synced_at)}` : "";
+      $("#pickFree").textContent = `Available for this order: ${Math.max(0, s.free)} (SkuVault ${s.on_hand}, committed to other orders ${s.held})${synced}`;
       $("#pickBins").innerHTML = (s.locations || []).map((l, i) =>
         `<button type="button" class="pick-bin" data-loc="${escapeHtml(l.location_code)}">${escapeHtml(l.location_code)} · ${l.quantity}</button>`
-      ).join("") || `<span style="font-size:12px; color:#991b1b;">SkuVault no muestra este SKU en ningún bin.</span>`;
+      ).join("") || `<span style="font-size:12px; color:#991b1b;">SkuVault does not show this SKU in any bin.</span>`;
       $$("#pickBins .pick-bin").forEach(b => b.addEventListener("click", () => {
         $("#pickLocation").value = b.dataset.loc;
         $$("#pickBins .pick-bin").forEach(x => x.classList.toggle("sel", x === b));
@@ -4093,15 +4093,15 @@
     const id = _pickId;
     const scanned = $("#pickScan").value.trim();
     const location = $("#pickLocation").value.trim().toUpperCase();
-    if (!scanned) { setPickMsg("Escanea el producto.", "err"); $("#pickScan").focus(); return; }
-    if (!location) { setPickMsg("Indica el bin.", "err"); $("#pickLocation").focus(); return; }
+    if (!scanned) { setPickMsg("Scan the product.", "err"); $("#pickScan").focus(); return; }
+    if (!location) { setPickMsg("Enter the bin.", "err"); $("#pickLocation").focus(); return; }
     $("#pickConfirmBtn").disabled = true;
     try {
       const j = await apiPost({ action: "pick", id, scanned_code: scanned, location_code: location, operator: state.operator, confirm_location: force === true });
       if (j.row) mergeRow(id, j.row);
       closePickModal();
       renderRows(); renderCounts(); refreshDrawerIfOpen(id);
-      toast(`✓ Pick · ${j.row?.sku || ""} desde ${location}${j.location_confirmed ? " (confirmado a mano)" : ""} — imprime la etiqueta`);
+      toast(`✓ Pick · ${j.row?.sku || ""} from ${location}${j.location_confirmed ? " (confirmed manually)" : ""} — print the label`);
     } catch (e) {
       const p = e.payload || {};
       if (p.code === "WRONG_ITEM") {
@@ -4109,7 +4109,7 @@
         $("#pickScan").value = ""; $("#pickScan").focus();
       } else if (p.code === "LOCATION_STOCK") {
         const alt = (p.locations || []).map(l => `${l.location_code} (${l.quantity})`).join(", ");
-        setPickMsg(`${p.error}${alt ? ` Bins con stock: ${alt}.` : ""} ${p.hint || ""}`, "warn");
+        setPickMsg(`${p.error}${alt ? ` Bins with stock: ${alt}.` : ""} ${p.hint || ""}`, "warn");
         $("#pickForceBtn").style.display = "";
       } else {
         setPickMsg(e.message, "err");
