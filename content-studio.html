@@ -243,32 +243,32 @@ textarea{resize:vertical;min-height:62px}
 
   <!-- FORMAT -->
   <div class="panel">
-    <div class="plbl" style="margin-top:0">Formato de publicación</div>
+    <div class="plbl" style="margin-top:0">Post format</div>
     <div class="mode-tabs">
       <button class="mtab on" id="mpost" onclick="setMode('post')">📸 Post</button>
-      <button class="mtab" id="mcarousel" onclick="setMode('carousel')">🎠 Carrusel</button>
+      <button class="mtab" id="mcarousel" onclick="setMode('carousel')">🎠 Carousel</button>
       <button class="mtab" id="mreel" onclick="setMode('reel')">🎬 Reel</button>
     </div>
 
     <!-- POST MODE -->
     <div id="modePost">
       <div class="src-tabs">
-        <button class="stab on" id="tup" onclick="setSrc('up')">📤 Subir imagen</button>
-        <button class="stab" id="tai" onclick="setSrc('ai')">✨ Generar IA</button>
+        <button class="stab on" id="tup" onclick="setSrc('up')">📤 Upload image</button>
+        <button class="stab" id="tai" onclick="setSrc('ai')">✨ Generate with AI</button>
       </div>
       <div id="secUp">
         <div class="upzone" id="uz" onclick="document.getElementById('fi').click()">
-          <p>🖼️ Haz clic para subir<br><b>JPG / PNG · cuadrado recomendado</b></p>
+          <p>🖼️ Click to upload<br><b>JPG / PNG · square recommended</b></p>
         </div>
         <input type="file" id="fi" accept="image/*" style="display:none" onchange="handleUp(event)">
       </div>
       <div id="secAI" style="display:none">
         <div class="frow">
-          <label>Estilo de imagen</label>
+          <label>Image style</label>
           <select id="aiStyle">
-            <option>Fotorrealista</option><option>Cinemático dramático</option>
-            <option>Acuarela artística</option><option>Editorial B&W</option>
-            <option>Profesional corporativo</option>
+            <option>Photorealistic</option><option>Cinematic dramatic</option>
+            <option>Artistic watercolor</option><option>Editorial B&W</option>
+            <option>Corporate professional</option>
           </select>
         </div>
       </div>
@@ -276,18 +276,18 @@ textarea{resize:vertical;min-height:62px}
 
     <!-- CAROUSEL MODE -->
     <div id="modeCarousel" style="display:none">
-      <p style="font-size:11px;color:var(--muted);margin-bottom:10px;line-height:1.5">Agrega hasta <b>10 imágenes</b>. Se publicarán como carrusel.</p>
+      <p style="font-size:11px;color:var(--muted);margin-bottom:10px;line-height:1.5">Add up to <b>10 images</b>. They will be posted as a carousel.</p>
       <div class="c-grid" id="cGrid"></div>
       <input type="file" id="fiC" accept="image/*" multiple style="display:none" onchange="handleCarouselUp(event)">
-      <button class="add-img-btn" onclick="document.getElementById('fiC').click()">+ Agregar imagen</button>
+      <button class="add-img-btn" onclick="document.getElementById('fiC').click()">+ Add image</button>
     </div>
 
     <!-- REEL MODE -->
     <div id="modeReel" style="display:none">
-      <p style="font-size:11px;color:var(--muted);margin-bottom:10px;line-height:1.5">Sube un video <b>MP4</b> (máx 100MB, 9:16 recomendado).</p>
+      <p style="font-size:11px;color:var(--muted);margin-bottom:10px;line-height:1.5">Upload an <b>MP4</b> video (max 100MB, 9:16 recommended).</p>
       <video id="videoPreview" controls></video>
       <div class="video-drop" id="vDrop" onclick="document.getElementById('fiV').click()">
-        <p>🎬 Haz clic para subir tu video<br><b>MP4 · Máx 100MB · 9:16</b></p>
+        <p>🎬 Click to upload your video<br><b>MP4 · Max 100MB · 9:16</b></p>
       </div>
       <input type="file" id="fiV" accept="video/*" style="display:none" onchange="handleVideoUp(event)">
     </div>
@@ -295,45 +295,45 @@ textarea{resize:vertical;min-height:62px}
 
   <!-- TEMPLATE & SETTINGS -->
   <div class="panel">
-    <div class="plbl" style="margin-top:0">Template de texto</div>
+    <div class="plbl" style="margin-top:0">Text template</div>
     <div class="tpl-row" id="tplRow"></div>
 
-    <div class="plbl">Tipo de post</div>
+    <div class="plbl">Post type</div>
     <select id="postType"></select>
 
-    <div class="plbl">Idioma del caption</div>
+    <div class="plbl">Caption language</div>
     <div class="lang-row">
-      <button class="lang-btn on" id="lang-es" onclick="setLang('es')">🇪🇸 Español</button>
+      <button class="lang-btn on" id="lang-es" onclick="setLang('es')">🇪🇸 Spanish</button>
       <button class="lang-btn" id="lang-en" onclick="setLang('en')">🇺🇸 English</button>
-      <button class="lang-btn" id="lang-both" onclick="setLang('both')">🌎 Ambos</button>
+      <button class="lang-btn" id="lang-both" onclick="setLang('both')">🌎 Both</button>
     </div>
 
     <div class="plbl">Brand Assets (overlay)</div>
     <div class="assets-row" id="assetsRow"></div>
     <div class="overlay-ctrl" id="overlayCtrl">
-      <div class="oc-row"><label>Tamaño</label><input type="range" id="aSize" min="5" max="60" value="25" oninput="updateOverlay()"><span id="aSizeV">25%</span></div>
+      <div class="oc-row"><label>Size</label><input type="range" id="aSize" min="5" max="60" value="25" oninput="updateOverlay()"><span id="aSizeV">25%</span></div>
       <div class="oc-row"><label>Pos X</label><input type="range" id="aX" min="0" max="90" value="75" oninput="updateOverlay()"><span id="aXV">75%</span></div>
       <div class="oc-row"><label>Pos Y</label><input type="range" id="aY" min="0" max="90" value="70" oninput="updateOverlay()"><span id="aYV">70%</span></div>
     </div>
 
-    <div class="plbl">Campos del template</div>
+    <div class="plbl">Template fields</div>
     <div id="flds"></div>
 
     <div class="frow" style="margin-top:10px">
-      <label>Contexto adicional (opcional)</label>
-      <textarea id="brief" placeholder="Detalles extra para el caption..." rows="2"></textarea>
+      <label>Extra context (optional)</label>
+      <textarea id="brief" placeholder="Extra details for the caption..." rows="2"></textarea>
     </div>
 
-    <button class="gbtn" id="gbtn" onclick="generate()">✨ Generar Caption + Renderizar</button>
+    <button class="gbtn" id="gbtn" onclick="generate()">✨ Generate Caption + Render</button>
   </div>
 
   <!-- DRAFTS -->
   <div class="drafts-sec">
     <div class="drafts-hdr">
-      <h3>🗂️ Borradores guardados</h3>
-      <button class="drafts-refresh" onclick="loadDrafts()">↺ Actualizar</button>
+      <h3>🗂️ Saved drafts</h3>
+      <button class="drafts-refresh" onclick="loadDrafts()">↺ Refresh</button>
     </div>
-    <div id="draftsBody"><div class="drafts-empty">Los borradores aparecerán aquí</div></div>
+    <div id="draftsBody"><div class="drafts-empty">Drafts will appear here</div></div>
   </div>
 
 </div>
@@ -351,7 +351,7 @@ textarea{resize:vertical;min-height:62px}
     <div class="canvas-wrap">
       <canvas id="mc" width="1080" height="1080"></canvas>
       <div class="cnv-ph" id="cnvPh">
-        <p>📸 Sube una imagen o genera con IA<br>para ver el preview</p>
+        <p>📸 Upload an image or generate one with AI<br>to see the preview</p>
       </div>
     </div>
     <div class="slider-ctrl" id="sliderCtrl">
@@ -363,10 +363,10 @@ textarea{resize:vertical;min-height:62px}
     <div class="ig-acts"><span class="ig-act">♡</span><span class="ig-act">💬</span><span class="ig-act">↗</span></div>
     <div class="ig-cap" id="igCap"></div>
     <div class="arow" id="arow">
-      <button class="abtn copy" onclick="copyCaption()">📋 Copiar caption</button>
-      <button class="abtn save" onclick="savePNG()">🖼️ Guardar imagen</button>
-      <button class="abtn draft" onclick="saveDraft()">💾 Guardar borrador</button>
-      <button class="abtn pub" id="pubBtn" onclick="showPub()">📲 Publicar en Instagram</button>
+      <button class="abtn copy" onclick="copyCaption()">📋 Copy caption</button>
+      <button class="abtn save" onclick="savePNG()">🖼️ Save image</button>
+      <button class="abtn draft" onclick="saveDraft()">💾 Save draft</button>
+      <button class="abtn pub" id="pubBtn" onclick="showPub()">📲 Post to Instagram</button>
     </div>
   </div>
 </div>
@@ -374,7 +374,7 @@ textarea{resize:vertical;min-height:62px}
 </div><!-- end wrap -->
 
 <div class="toast" id="toast"></div>
-<div class="loader" id="loader"><div class="spin-lg"></div><p id="loaderMsg">Generando...</p></div>
+<div class="loader" id="loader"><div class="spin-lg"></div><p id="loaderMsg">Generating...</p></div>
 
 <script>
 // ══════════════════════════════════════════
@@ -390,52 +390,52 @@ const ACCTS = {
 };
 
 const POST_TYPES = {
-  srj:['🏃 Training Run','🏆 Race Recap','📖 My Story','💡 Stroke Recovery','💪 Motivacional','🌅 Long Run Sunday','🎯 NYC Marathon 2026','🤝 Fundraise — Achilles','📣 Awareness','🏅 Results'],
-  frl:['📦 FBA Prep Pro','🛍️ EcoPack+ Service','🌎 LATAM Cross-Dock','🔄 Returns & Reverse','🚀 Shopify & DTC','🏭 Warehousing & Storage','💼 Client Story','⚡ Pro Tip','🤝 Partnership','📢 Aviso importante']
+  srj:['🏃 Training Run','🏆 Race Recap','📖 My Story','💡 Stroke Recovery','💪 Motivational','🌅 Long Run Sunday','🎯 NYC Marathon 2026','🤝 Fundraise — Achilles','📣 Awareness','🏅 Results'],
+  frl:['📦 FBA Prep Pro','🛍️ EcoPack+ Service','🌎 LATAM Cross-Dock','🔄 Returns & Reverse','🚀 Shopify & DTC','🏭 Warehousing & Storage','💼 Client Story','⚡ Pro Tip','🤝 Partnership','📢 Important notice']
 };
 
 const TPLS = {
   srj:[
-    {id:'blank',name:'Sin texto',icon:'🖼️',fields:[]},
+    {id:'blank',name:'No text',icon:'🖼️',fields:[]},
     {id:'srj_stat',name:'Bold Stat',icon:'📊',fields:[
-      {k:'mainStat',lbl:'Número',def:'299'},
-      {k:'statLabel',lbl:'Etiqueta',def:'DAYS.'},
-      {k:'subtitle',lbl:'Subtítulo',def:'From stroke to marathon.',big:true},
-      {k:'metric1',lbl:'Métrica 1',def:'26.2 MILES.'},
-      {k:'metric2',lbl:'Métrica 2',def:'3:35:19.'},
+      {k:'mainStat',lbl:'Number',def:'299'},
+      {k:'statLabel',lbl:'Label',def:'DAYS.'},
+      {k:'subtitle',lbl:'Subtitle',def:'From stroke to marathon.',big:true},
+      {k:'metric1',lbl:'Metric 1',def:'26.2 MILES.'},
+      {k:'metric2',lbl:'Metric 2',def:'3:35:19.'},
       {k:'tagline',lbl:'Tagline',def:"nobody tells you."}
     ]},
     {id:'srj_quote',name:'Quote',icon:'💬',fields:[
-      {k:'quote',lbl:'Cita',def:'The comeback is always stronger than the setback.',big:true},
-      {k:'context',lbl:'Contexto',def:'Road to NYC 2026'}
+      {k:'quote',lbl:'Quote',def:'The comeback is always stronger than the setback.',big:true},
+      {k:'context',lbl:'Context',def:'Road to NYC 2026'}
     ]},
     {id:'srj_training',name:'Training',icon:'🏃',fields:[
-      {k:'distance',lbl:'Distancia',def:'18'},
-      {k:'unit',lbl:'Unidad',def:'MILES'},
-      {k:'pace',lbl:'Paso',def:"8'42\""},
-      {k:'hr',lbl:'Frec. card.',def:'148 bpm'},
-      {k:'notes',lbl:'Notas',def:'Long run Sunday. Heat + humidity.',big:true}
+      {k:'distance',lbl:'Distance',def:'18'},
+      {k:'unit',lbl:'Unit',def:'MILES'},
+      {k:'pace',lbl:'Step',def:"8'42\""},
+      {k:'hr',lbl:'Heart rate',def:'148 bpm'},
+      {k:'notes',lbl:'Notes',def:'Long run Sunday. Heat + humidity.',big:true}
     ]}
   ],
   frl:[
-    {id:'blank',name:'Sin texto',icon:'🖼️',fields:[]},
-    {id:'frl_announce',name:'Aviso',icon:'📢',fields:[
-      {k:'headline',lbl:'Titular',def:'Important Notice'},
-      {k:'mainLine',lbl:'Línea principal',def:'We will be CLOSED on'},
-      {k:'highlight',lbl:'Fecha destacada',def:'Friday, April 11, 2026'},
-      {k:'detail',lbl:'Detalle',def:'No inbound/outbound operations will be processed.',big:true},
-      {k:'resume',lbl:'Reanudación',def:'Operations resume Monday, April 13.'}
+    {id:'blank',name:'No text',icon:'🖼️',fields:[]},
+    {id:'frl_announce',name:'Notice',icon:'📢',fields:[
+      {k:'headline',lbl:'Headline',def:'Important Notice'},
+      {k:'mainLine',lbl:'Main line',def:'We will be CLOSED on'},
+      {k:'highlight',lbl:'Featured date',def:'Friday, April 11, 2026'},
+      {k:'detail',lbl:'Detail',def:'No inbound/outbound operations will be processed.',big:true},
+      {k:'resume',lbl:'Reopening',def:'Operations resume Monday, April 13.'}
     ]},
     {id:'frl_tip',name:'Pro Tip',icon:'💡',fields:[
       {k:'tipNum',lbl:'# Tip',def:'01'},
-      {k:'tipTitle',lbl:'Título del tip',def:'🌿 Sustainable Package Pickup'},
-      {k:'tipBody',lbl:'Cuerpo',def:'Use our Doral warehouse as your personal delivery address. We receive, inspect, and repack your orders in our signature eco-friendly green bag — ready when you are.',big:true}
+      {k:'tipTitle',lbl:'Tip title',def:'🌿 Sustainable Package Pickup'},
+      {k:'tipBody',lbl:'Body',def:'Use our Doral warehouse as your personal delivery address. We receive, inspect, and repack your orders in our signature eco-friendly green bag — ready when you are.',big:true}
     ]},
     {id:'frl_stat',name:'Client Win',icon:'🏆',fields:[
-      {k:'stat',lbl:'Número',def:'48'},
-      {k:'unit',lbl:'Unidad',def:'hrs'},
-      {k:'headline',lbl:'Titular',def:'FBA shipment turned around',big:true},
-      {k:'client',lbl:'Cliente/servicio',def:'Amazon FBA Prep'}
+      {k:'stat',lbl:'Number',def:'48'},
+      {k:'unit',lbl:'Unit',def:'hrs'},
+      {k:'headline',lbl:'Headline',def:'FBA shipment turned around',big:true},
+      {k:'client',lbl:'Client/service',def:'Amazon FBA Prep'}
     ]}
   ]
 };
@@ -498,9 +498,9 @@ function setMode(m) {
     if(el) el.style.display = x===m?'block':'none';
   });
   const pb = document.getElementById('pubBtn');
-  if(m==='carousel') pb.textContent = '🎠 Publicar Carrusel';
-  else if(m==='reel') pb.textContent = '🎬 Publicar Reel';
-  else pb.textContent = '📲 Publicar en Instagram';
+  if(m==='carousel') pb.textContent = '🎠 Post Carousel';
+  else if(m==='reel') pb.textContent = '🎬 Post Reel';
+  else pb.textContent = '📲 Post to Instagram';
   resetAll();
 }
 
@@ -596,7 +596,7 @@ function renderAssets(id) {
   row.innerHTML = '';
   const none = document.createElement('button');
   none.className = 'asset-btn on'; none.id = 'asset-none';
-  none.innerHTML = '<span style="font-size:20px">🚫</span><span>Sin overlay</span>';
+  none.innerHTML = '<span style="font-size:20px">🚫</span><span>No overlay</span>';
   none.onclick = () => {
     activeAsset = null;
     document.querySelectorAll('.asset-btn').forEach(x=>x.classList.remove('on'));
@@ -661,7 +661,7 @@ function handleUp(e) {
     img.onload = () => {
       uploadedImg = img; redraw();
       document.getElementById('uz').className = 'upzone has';
-      document.getElementById('uz').innerHTML = '<p>✅ <b>'+file.name+'</b><br><span style="opacity:.6">Clic para cambiar</span></p>';
+      document.getElementById('uz').innerHTML = '<p>✅ <b>'+file.name+'</b><br><span style="opacity:.6">Click to change</span></p>';
       document.getElementById('cnvPh').style.display = 'none';
     };
     img.src = du;
@@ -748,16 +748,16 @@ function updateSlider() {
 // ══════════════════════════════════════════
 function handleVideoUp(e) {
   const file = e.target.files[0]; if(!file) return;
-  if(file.size>100*1024*1024) { showToast('⚠️ Video muy grande — máx 100MB'); return; }
+  if(file.size>100*1024*1024) { showToast('⚠️ Video too large — max 100MB'); return; }
   videoFile = file; videoUploadUrl = null;
   const url = URL.createObjectURL(file);
   const vp = document.getElementById('videoPreview');
   vp.src=url; vp.style.display='block';
-  document.getElementById('vDrop').innerHTML='<p>✅ <b>'+file.name+'</b><br><span style="opacity:.6">'+(file.size/1024/1024).toFixed(1)+' MB · Clic para cambiar</span></p>';
+  document.getElementById('vDrop').innerHTML='<p>✅ <b>'+file.name+'</b><br><span style="opacity:.6">'+(file.size/1024/1024).toFixed(1)+' MB · Click to change</span></p>';
   document.getElementById('vDrop').className='video-drop has';
   drawReelCanvas(file);
   // Upload to file.io in background
-  showToast('⏳ Subiendo video a servidor...');
+  showToast('⏳ Uploading video to server...');
   const reader = new FileReader();
   reader.onload = async ev => {
     try {
@@ -768,8 +768,8 @@ function handleVideoUp(e) {
       fd.append('file', blob, file.name);
       const res = await fetch('https://file.io/?expires=30m', {method:'POST',body:fd});
       const data = await res.json();
-      if(data.success) { videoUploadUrl=data.link; showToast('✅ Video listo para publicar'); }
-      else { showToast('⚠️ Error subiendo video'); console.error(data); }
+      if(data.success) { videoUploadUrl=data.link; showToast('✅ Video ready to post'); }
+      else { showToast('⚠️ Error uploading video'); console.error(data); }
     } catch(err) { showToast('⚠️ '+err.message); }
   };
   reader.readAsDataURL(file);
@@ -978,7 +978,7 @@ const DRAWFNS = {
 async function genAIImage() {
   const style = document.getElementById('aiStyle').value;
   const brief = document.getElementById('brief').value;
-  const SMAP = {'Fotorrealista':'photorealistic','Cinemático dramático':'cinematic dramatic lighting','Acuarela artística':'watercolor artistic','Editorial B&W':'editorial black and white photography','Profesional corporativo':'professional corporate photography'};
+  const SMAP = {'Photorealistic':'photorealistic','Cinematic dramatic':'cinematic dramatic lighting','Artistic watercolor':'watercolor artistic','Editorial B&W':'editorial black and white photography','Corporate professional':'professional corporate photography'};
   const s = SMAP[style]||style;
   const prompts = {
     srj: s+' runner in Miami, running gear, stroke recovery marathon training story, inspirational '+(brief||''),
@@ -986,7 +986,7 @@ async function genAIImage() {
   };
   const base = 'https://image.pollinations.ai/prompt/';
   const url = base+encodeURIComponent(prompts[curAcct])+'?width=1080&height=1080&nologo=true&seed='+Math.floor(Math.random()*9999);
-  showToast('🎨 Generando imagen...');
+  showToast('🎨 Generating image...');
   const img = new Image(); img.crossOrigin='anonymous';
   await new Promise((res,rej) => {
     const t = setTimeout(()=>rej(new Error('Timeout')), 30000);
@@ -1126,33 +1126,33 @@ async function genCaption() {
 async function generate() {
   const btn = document.getElementById('gbtn');
   btn.disabled=true; btn.className='gbtn ld';
-  btn.innerHTML='<span class="spin"></span>&nbsp;Generando...';
+  btn.innerHTML='<span class="spin"></span>&nbsp;Generating...';
   try {
     if(pubMode==='reel') {
-      if(!videoFile) { showToast('⚠️ Sube un video primero'); resetBtn(btn); return; }
+      if(!videoFile) { showToast('⚠️ Upload a video first'); resetBtn(btn); return; }
       drawReelCanvas(videoFile);
-      showLd('Claude generando caption...');
+      showLd('Claude is writing the caption...');
       await genCaption();
       hideLd();
     } else if(pubMode==='carousel') {
-      if(carouselSlots.length<2) { showToast('⚠️ Agrega al menos 2 imágenes'); resetBtn(btn); return; }
-      showLd('Renderizando slide 1...');
+      if(carouselSlots.length<2) { showToast('⚠️ Add at least 2 images'); resetBtn(btn); return; }
+      showLd('Rendering slide 1...');
       await goToSlide(0);
       hideLd();
-      showLd('Claude generando caption...');
+      showLd('Claude is writing the caption...');
       await genCaption();
       hideLd();
     } else {
       if(imgSrc==='ai'&&!uploadedImg) {
-        showLd('Generando imagen con IA...');
+        showLd('Generating AI image...');
         await genAIImage();
         hideLd();
       }
-      if(!uploadedImg&&imgSrc!=='ai') { showToast('⚠️ Sube una imagen primero'); resetBtn(btn); return; }
-      showLd('Renderizando template...');
+      if(!uploadedImg&&imgSrc!=='ai') { showToast('⚠️ Upload an image first'); resetBtn(btn); return; }
+      showLd('Rendering template...');
       await redraw();
       hideLd();
-      showLd('Claude generando caption...');
+      showLd('Claude is writing the caption...');
       await genCaption();
       hideLd();
     }
@@ -1166,37 +1166,37 @@ async function generate() {
 function resetBtn(btn) {
   btn = btn||document.getElementById('gbtn');
   btn.disabled=false; btn.className='gbtn';
-  btn.innerHTML='✨ Generar Caption + Renderizar';
+  btn.innerHTML='✨ Generate Caption + Render';
 }
 
 // ══════════════════════════════════════════
 // PUBLISH
 // ══════════════════════════════════════════
 async function showPub() {
-  if(!generatedCaption) { showToast('⚠️ Genera un caption primero'); return; }
+  if(!generatedCaption) { showToast('⚠️ Generate a caption first'); return; }
   if(pubMode==='reel'&&!videoUploadUrl) {
-    showToast('⏳ El video se está subiendo, espera...');
+    showToast('⏳ The video is still uploading, please wait...');
     // Wait up to 30s for upload to complete
     let waited = 0;
     while(!videoUploadUrl && waited < 30000) {
       await new Promise(r=>setTimeout(r,1000));
       waited += 1000;
     }
-    if(!videoUploadUrl) { showToast('⚠️ El video tardó demasiado. Intenta de nuevo.'); return; }
+    if(!videoUploadUrl) { showToast('⚠️ The video took too long. Try again.'); return; }
   }
-  if(pubMode==='carousel'&&carouselSlots.length<2) { showToast('⚠️ Agrega al menos 2 imágenes'); return; }
-  if(pubMode==='post'&&!uploadedImg&&imgSrc!=='ai') { showToast('⚠️ Genera el post primero'); return; }
+  if(pubMode==='carousel'&&carouselSlots.length<2) { showToast('⚠️ Add at least 2 images'); return; }
+  if(pubMode==='post'&&!uploadedImg&&imgSrc!=='ai') { showToast('⚠️ Generate the post first'); return; }
 
   const modal = document.createElement('div');
   modal.className='modal-bg';
   const acctLabel = curAcct==='frl'?'@FR_Logistics':'@strokerunnerjourney';
-  const modeLabel = pubMode==='carousel'?'🎠 Publicar Carrusel':pubMode==='reel'?'🎬 Publicar Reel':'📲 Publicar Post';
+  const modeLabel = pubMode==='carousel'?'🎠 Post Carousel':pubMode==='reel'?'🎬 Post Reel':'📲 Publish Post';
   modal.innerHTML=`<div class="modal">
     <h3>${modeLabel}</h3>
-    <div class="acct-tag">Cuenta: ${acctLabel}</div>
+    <div class="acct-tag">Account: ${acctLabel}</div>
     <div class="modal-cap">${esc(generatedCaption.substring(0,300))}...</div>
     <div class="modal-btns">
-      <button class="mbtn cancel" onclick="this.closest('.modal-bg').remove()">Cancelar</button>
+      <button class="mbtn cancel" onclick="this.closest('.modal-bg').remove()">Cancel</button>
       <button class="mbtn pub" id="mpub" onclick="doPublish(this.closest('.modal-bg'))">${modeLabel}</button>
     </div>
     <div class="modal-status" id="mStatus"></div>
@@ -1207,30 +1207,30 @@ async function showPub() {
 async function doPublish(modal) {
   const btn = modal.querySelector('#mpub');
   const status = modal.querySelector('#mStatus');
-  btn.disabled=true; btn.innerHTML='<span class="spin"></span>&nbsp;Publicando...';
-  status.style.display='block'; status.style.color='var(--muted)'; status.textContent='Procesando...';
+  btn.disabled=true; btn.innerHTML='<span class="spin"></span>&nbsp;Posting...';
+  status.style.display='block'; status.style.color='var(--muted)'; status.textContent='Processing...';
   try {
     const body = {caption:generatedCaption, accountType:curAcct, mode:pubMode};
     if(pubMode==='carousel') {
-      status.textContent='Subiendo '+carouselSlots.length+' imágenes...';
+      status.textContent='Uploading '+carouselSlots.length+' images...';
       body.images = carouselSlots.map(s=>s.b64);
     } else if(pubMode==='reel') {
-      status.textContent='Publicando Reel...';
+      status.textContent='Posting Reel...';
       body.videoUrl = videoUploadUrl;
     } else {
-      status.textContent='Subiendo imagen...';
+      status.textContent='Uploading image...';
       body.imageBase64 = document.getElementById('mc').toDataURL('image/jpeg',0.92).split(',')[1];
     }
     const res = await fetch(PUB_FN, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     const data = await res.json();
     if(data.error) throw new Error(data.error);
     status.style.color='var(--teal)'; status.textContent='✅ '+data.message;
-    btn.style.background='#1a8c3a'; btn.innerHTML='✅ Publicado';
-    showToast('✅ Publicado en Instagram!');
+    btn.style.background='#1a8c3a'; btn.innerHTML='✅ Posted';
+    showToast('✅ Posted to Instagram!');
     setTimeout(()=>modal.remove(), 3000);
   } catch(e) {
     status.style.color='var(--red)'; status.textContent='⚠️ '+e.message;
-    btn.disabled=false; btn.innerHTML='↻ Reintentar';
+    btn.disabled=false; btn.innerHTML='↻ Retry';
   }
 }
 
@@ -1238,7 +1238,7 @@ async function doPublish(modal) {
 // DRAFTS
 // ══════════════════════════════════════════
 function saveDraft() {
-  if(!generatedCaption) { showToast('⚠️ Genera un caption primero'); return; }
+  if(!generatedCaption) { showToast('⚠️ Generate a caption first'); return; }
   const drafts = JSON.parse(localStorage.getItem('ig_drafts')||'[]');
   drafts.unshift({
     id: Date.now(),
@@ -1251,23 +1251,23 @@ function saveDraft() {
   });
   localStorage.setItem('ig_drafts', JSON.stringify(drafts.slice(0,20)));
   loadDrafts();
-  showToast('✅ Borrador guardado');
+  showToast('✅ Draft saved');
 }
 
 function loadDrafts() {
   const drafts = JSON.parse(localStorage.getItem('ig_drafts')||'[]');
   const body = document.getElementById('draftsBody');
-  if(!drafts.length) { body.innerHTML='<div class="drafts-empty">Los borradores aparecerán aquí</div>'; return; }
+  if(!drafts.length) { body.innerHTML='<div class="drafts-empty">Drafts will appear here</div>'; return; }
   body.innerHTML = drafts.map(d=>`
     <div class="draft-item">
       <span class="draft-acct ${d.account_type}">${d.account_type==='srj'?'@SRJ':'@FRL'}</span>
       <div class="draft-body">
         <div class="draft-tpl">${d.template_id} · ${d.post_type}</div>
         <div class="draft-cap">${d.caption.substring(0,80)}...</div>
-        <div class="draft-date">${new Date(d.created_at).toLocaleDateString('es',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})}</div>
+        <div class="draft-date">${new Date(d.created_at).toLocaleDateString('en-US',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})}</div>
       </div>
       <div class="draft-actions">
-        <button class="draft-load" onclick="loadDraft(${d.id})">Cargar</button>
+        <button class="draft-load" onclick="loadDraft(${d.id})">Load</button>
         <button class="draft-del" onclick="deleteDraft(${d.id})">×</button>
       </div>
     </div>
@@ -1302,7 +1302,7 @@ function loadDraft(id) {
     const parts=d.caption.split('\n\n');
     box.innerHTML='<span class="iu">'+handle+'</span>'+esc(parts[0])+(parts.length>1?'\n\n<span class="ih">'+esc(parts.slice(1).join('\n\n'))+'</span>':'');
     document.getElementById('arow').style.display='grid';
-    showToast('✅ Borrador cargado — agrega imagen y publica');
+    showToast('✅ Draft loaded — add an image and post');
     window.scrollTo({top:0,behavior:'smooth'});
   },100);
 }
@@ -1317,7 +1317,7 @@ function deleteDraft(id) {
 // UTILS
 // ══════════════════════════════════════════
 function copyCaption() {
-  navigator.clipboard.writeText(generatedCaption).then(()=>showToast('✅ Caption copiado'));
+  navigator.clipboard.writeText(generatedCaption).then(()=>showToast('✅ Caption copied'));
 }
 
 function savePNG() {
@@ -1337,11 +1337,11 @@ function resetAll() {
   document.getElementById('arow').style.display='none';
   document.getElementById('sliderCtrl').classList.remove('show');
   const uz=document.getElementById('uz');
-  if(uz){uz.className='upzone';uz.innerHTML='<p>🖼️ Haz clic para subir<br><b>JPG / PNG · cuadrado recomendado</b></p>';}
+  if(uz){uz.className='upzone';uz.innerHTML='<p>🖼️ Click to upload<br><b>JPG / PNG · square recommended</b></p>';}
   const vp=document.getElementById('videoPreview');
   if(vp){vp.src='';vp.style.display='none';}
   const vd=document.getElementById('vDrop');
-  if(vd){vd.className='video-drop';vd.innerHTML='<p>🎬 Haz clic para subir tu video<br><b>MP4 · Máx 100MB · 9:16</b></p>';}
+  if(vd){vd.className='video-drop';vd.innerHTML='<p>🎬 Click to upload your video<br><b>MP4 · Max 100MB · 9:16</b></p>';}
   const cg=document.getElementById('cGrid');
   if(cg) cg.innerHTML='';
 }
