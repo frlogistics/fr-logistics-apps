@@ -110,7 +110,7 @@ function pill(text, cls){ return `<span class="pill ${cls||''}">${esc(String(tex
 function orderCls(st){ const k=String(st||'').toLowerCase(); return k==='shipped'?'ok':k==='cancelled'?'bad':(k==='awaiting_shipment')?'blue':(k==='on_hold'||k==='awaiting_payment'||k==='pending')?'amb':''; }
 function dsCls(st){ return st==='received'?'ok':st==='labeled'?'blue':st==='exception'?'bad':st==='orphan'?'amb':st==='cancelled'?'bad':''; }
 function copyBtn(v){ return v?`<button type="button" class="copy" data-copy="${esc(v)}">Copy</button>`:''; }
-const PACK={C1:'CAJA 1',C2:'CAJA 2',C3:'CAJA 3',C4:'CAJA 4',C5:'CAJA 5',C6:'CAJA 6',P1:'POLY 1',P2:'POLY 2',P3:'POLY 3',XL:'CAJA XL',OTHER:'OTRO'};
+const PACK={C1:'BOX 1',C2:'BOX 2',C3:'BOX 3',C4:'BOX 4',C5:'BOX 5',C6:'BOX 6',P1:'POLY 1',P2:'POLY 2',P3:'POLY 3',XL:'BOX XL',OTHER:'OTHER'};
 
 /* ---------- sections ---------- */
 function orderCard(o){
