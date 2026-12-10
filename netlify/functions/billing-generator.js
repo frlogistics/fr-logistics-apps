@@ -80,6 +80,7 @@ const SERVICE_CATALOG = [
   { code: 'STO_LBIN',      qbo_name: 'Storage Fees Large Bin',                     name: 'Storage — Large Bin',                 unit: 'bin',            source: 'fixed',       fixed: true, optional: true },
   { code: 'STO_SBIN',      qbo_name: 'Storage Fees Small Bin',                     name: 'Storage — Small Bin',                 unit: 'bin',            source: 'fixed',       fixed: true, optional: true },
   { code: 'STO_LT',        qbo_name: 'Long-Term Storage',                          name: 'Storage — Long-Term (>180d)',         unit: 'rack',           source: 'fixed',       fixed: true, optional: true },
+  { code: 'STO_RACK_OVS',  qbo_name: 'Oversize Storage',                           name: 'Storage — Oversize Rack Position',    unit: 'rack',           source: 'fixed',       fixed: true, optional: true },
 
   // ── INBOUND (from warehouse log via billing-inbound) ─────────────────────
   { code: 'INB_CARTON',    qbo_name: 'Inbound Fees Packages',                      name: 'Inbound Receiving — Packages',        unit: 'cartons',        source: 'inbound',     auto_qty: 'count' },

@@ -172,7 +172,9 @@ export const QUALIFY_SEQUENCES = {
   ],
 
   // ═══════════════════════════════════════════════════════════════════
-  // ECOPACK+ — Sustainable shipping
+  // ECOPACK+ — Package receiving & in-person pickup for local residents
+  // (Nov-2026 model). Field names are kept so the DB columns don't change;
+  // captured_eco_focus now stores where the person lives.
   // ═══════════════════════════════════════════════════════════════════
   ecopack: [
     {
@@ -180,14 +182,14 @@ export const QUALIFY_SEQUENCES = {
       field: 'captured_volume',
       rawField: 'captured_volume_raw',
       prompts: {
-        es: '*1 de 3* — ¿Cuántos envíos por mes (aprox)?\n\n1️⃣ Menos de 100\n2️⃣ 100 – 500\n3️⃣ 500 – 2,000\n4️⃣ Más de 2,000\n\n_(O escríbelo)_',
-        en: '*1 of 3* — How many shipments per month (approx)?\n\n1️⃣ Under 100\n2️⃣ 100 – 500\n3️⃣ 500 – 2,000\n4️⃣ Over 2,000\n\n_(Or describe it)_',
+        es: '*1 de 3* — ¿Cuántos paquetes recibirías al mes (aprox)?\n\n1️⃣ 1 – 3\n2️⃣ 4 – 6\n3️⃣ 7 – 10\n4️⃣ Más de 10\n\n_(O escríbelo)_',
+        en: '*1 of 3* — About how many packages a month would you receive?\n\n1️⃣ 1 – 3\n2️⃣ 4 – 6\n3️⃣ 7 – 10\n4️⃣ More than 10\n\n_(Or type it)_',
       },
       options: {
-        '1': '<100/mo',
-        '2': '100-500/mo',
-        '3': '500-2K/mo',
-        '4': '+2K/mo',
+        '1': '1-3/mo',
+        '2': '4-6/mo',
+        '3': '7-10/mo',
+        '4': '10+/mo',
       },
     },
     {
@@ -195,15 +197,14 @@ export const QUALIFY_SEQUENCES = {
       field: 'captured_product_type',
       rawField: 'captured_product_type_raw',
       prompts: {
-        es: '*2 de 3* — ¿Qué tipo de producto envías?\n\n1️⃣ Cosmética\n2️⃣ Ropa\n3️⃣ Suplementos\n4️⃣ Tecnología\n5️⃣ Otro\n\n_(O cuéntame)_',
-        en: '*2 of 3* — What type of product do you ship?\n\n1️⃣ Cosmetics\n2️⃣ Apparel\n3️⃣ Supplements\n4️⃣ Tech\n5️⃣ Other\n\n_(Or describe it)_',
+        es: '*2 de 3* — ¿De qué tamaño suelen ser tus paquetes?\n\n1️⃣ Pequeños (hasta 20 lb / 24 in)\n2️⃣ Grandes (hasta 50 lb / 36 in)\n3️⃣ Más grandes que eso\n4️⃣ Varía\n\n_(O cuéntame)_',
+        en: '*2 of 3* — How big are your packages usually?\n\n1️⃣ Standard (up to 20 lb / 24 in)\n2️⃣ Large (up to 50 lb / 36 in)\n3️⃣ Bigger than that\n4️⃣ It varies\n\n_(Or describe it)_',
       },
       options: {
-        '1': 'cosmetics',
-        '2': 'apparel',
-        '3': 'supplements',
-        '4': 'tech',
-        '5': 'other',
+        '1': 'standard',
+        '2': 'large',
+        '3': 'oversize',
+        '4': 'mixed',
       },
     },
     {
@@ -211,13 +212,13 @@ export const QUALIFY_SEQUENCES = {
       field: 'captured_eco_focus',
       rawField: 'captured_eco_focus_raw',
       prompts: {
-        es: '*3 de 3* — ¿Tu marca ya tiene mensaje eco-friendly o lo estás explorando?\n\n1️⃣ Ya tenemos posicionamiento eco\n2️⃣ Lo estamos explorando\n3️⃣ Solo busco packaging sostenible\n\n_(O cuéntame)_',
-        en: '*3 of 3* — Does your brand have eco messaging or are you exploring it?\n\n1️⃣ Already have eco positioning\n2️⃣ Exploring it\n3️⃣ Just want sustainable packaging\n\n_(Or describe it)_',
+        es: '*3 de 3* — ¿Dónde vives? El retiro es en persona en Doral.\n\n1️⃣ Doral\n2️⃣ Otra zona de Miami\n3️⃣ Fuera de Miami / fuera de EE.UU.\n\n_(O escríbelo)_',
+        en: '*3 of 3* — Where do you live? Pickup is in person in Doral.\n\n1️⃣ Doral\n2️⃣ Elsewhere in Miami\n3️⃣ Outside Miami / outside the US\n\n_(Or type it)_',
       },
       options: {
-        '1': 'established_eco',
-        '2': 'exploring',
-        '3': 'packaging_only',
+        '1': 'doral',
+        '2': 'miami_area',
+        '3': 'outside_area',
       },
     },
   ],

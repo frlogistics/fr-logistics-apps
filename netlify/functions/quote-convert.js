@@ -50,7 +50,7 @@ const RATE_COLUMN_MAP = {
   INB_CARTON: 'inbound_carton', INB_PALLET: 'inbound_pallet', INB_FLOOR: 'inbound_floor',
   INB_ECO: 'ecopack', INB_XDOCK_PKG: 'xdock_pkg', INB_XDOCK_PAL: 'xdock_pal',
   // Storage
-  STO_RACK: 'storage_rack', STO_LBIN: 'storage_lbin', STO_SBIN: 'storage_sbin', STO_LT: 'storage_lt',
+  STO_RACK: 'storage_rack', STO_LBIN: 'storage_lbin', STO_SBIN: 'storage_sbin', STO_LT: 'storage_lt', STO_RACK_OVS: 'storage_ovs',
   // Prep
   PRP_FNSKU: 'labeling', PRP_POLY: 'poly_bag', PRP_BUBBLE: 'bubble_wrap', PRP_BOXING: 'boxing',
   PRP_KIT: 'kitting', PRP_BUNDLE: 'complex_bundle', PRP_SORT_UNIT: 'sorting',

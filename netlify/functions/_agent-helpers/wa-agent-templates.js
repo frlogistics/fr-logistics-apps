@@ -45,7 +45,7 @@ Si buscas servicio logístico, perfecto. Podemos hablar de:
 1️⃣ FBA Prep (preparación para Amazon)
 2️⃣ Master Case (recepción de contenedores)
 3️⃣ Dropshipment (sin inventario)
-4️⃣ EcoPack+ (envíos sostenibles)
+4️⃣ EcoPack+ (recibir y retirar paquetes en Doral)
 5️⃣ Otro / hablar con nuestro equipo
 
 ¿Cómo te puedo ayudar hoy?`,
@@ -65,7 +65,7 @@ If you need logistics service, perfect. We can talk about:
 1️⃣ FBA Prep (Amazon prep services)
 2️⃣ Master Case (container receiving)
 3️⃣ Dropshipment (no inventory)
-4️⃣ EcoPack+ (sustainable shipping)
+4️⃣ EcoPack+ (package pickup in Doral)
 5️⃣ Other / talk to our team
 
 How can I help you today?`,
@@ -220,7 +220,7 @@ Could you share your name and email so he can reach out?`,
 1️⃣ FBA Prep — Amazon SPN-Certified
 2️⃣ Master Case — Recepción de contenedores
 3️⃣ Dropshipment — Sellers sin inventario
-4️⃣ EcoPack+ — Envíos sostenibles
+4️⃣ EcoPack+ — Retiro de paquetes en Doral
 5️⃣ Hablar con nuestro equipo
 
 _(O escríbeme tu pregunta y te respondo)_`,
@@ -231,7 +231,7 @@ _(O escríbeme tu pregunta y te respondo)_`,
 1️⃣ FBA Prep — Amazon SPN-Certified
 2️⃣ Master Case — Container receiving
 3️⃣ Dropshipment — Sellers without inventory
-4️⃣ EcoPack+ — Sustainable shipping
+4️⃣ EcoPack+ — Package pickup in Doral
 5️⃣ Talk to our team
 
 _(Or just ask me anything)_`,

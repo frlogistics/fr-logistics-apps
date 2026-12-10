@@ -54,7 +54,7 @@ Rules for extraction:
    - "fba_prep" — Amazon FBA prep, FNSKU, polybag, labeling, prep center, Amazon shipments
    - "shopify_dtc" — Shopify, DTC, FBM, eBay, Walmart marketplace fulfillment
    - "cross_dock_latam" — LATAM imports, cross-docking, master case from Mexico/Colombia/etc to US
-   - "ecopack_plus" — Package consolidation for LATAM buyers, casillero
+   - "ecopack_plus" — EcoPack+: local Miami/Doral residents who want online purchases received at our warehouse and picked up in person (NOT forwarding, NOT casillero)
    - "hold_for_pickup" — Receive and hold for customer pickup
    - "fnsku_relabel" — Relabeling FNSKU, removal orders
    - "freight_inbound" — China freight, container, ocean shipping, air freight
