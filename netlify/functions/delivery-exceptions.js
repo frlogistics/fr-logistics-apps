@@ -71,6 +71,10 @@ exports.handler = async (event) => {
       return json(200, { ok: true, report });
     }
 
+    if (action === 'usps_probe') {
+      return json(200, { ok: true, probe: await core.uspsProbe(String(p.tracking_number || '').replace(/\s/g, '')) });
+    }
+
     if (!UUID_RE.test(String(p.id || ''))) return json(400, { ok: false, error: 'Invalid id' });
     const exc = ((await core.sb(`shipment_exceptions?id=eq.${p.id}&select=*&limit=1`)) || [])[0];
     if (!exc) return json(404, { ok: false, error: 'Case not found' });

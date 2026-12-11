@@ -341,12 +341,12 @@ async function uspsToken() {
   const r = await fetch(`${USPS_BASE}/oauth2/v3/token`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ grant_type: 'client_credentials', client_id: c.id, client_secret: c.secret }),
+    body: JSON.stringify({ grant_type: 'client_credentials', client_id: c.id, client_secret: c.secret, scope: 'tracking' }),
   });
   const text = await r.text();
   if (!r.ok) throw new Error(`USPS oauth ${r.status}: ${text.slice(0, 200)}`);
   const j = JSON.parse(text);
-  uspsTokenCache = { token: j.access_token, exp: Date.now() + (Number(j.expires_in) || 3600) * 1000 };
+  uspsTokenCache = { token: j.access_token, scope: j.scope || null, exp: Date.now() + (Number(j.expires_in) || 3600) * 1000 };
   return uspsTokenCache.token;
 }
 // USPS statusCategory / event code → ShipEngine-style status_code.
@@ -392,16 +392,57 @@ function normalizeUsps(json) {
     events,
   };
 }
+// Tracking 3.0 ("legacy") and 3.2 ("modernized"). Which one an app may call
+// depends on its USPS access; try 3.2 first and fall back to 3.0.
+let uspsVersion = null;   // remembered per container: 'v3r2' | 'v3'
+async function uspsCall(version, token, trackingNumber) {
+  const req = version === 'v3r2'
+    ? fetch(`${USPS_BASE}/tracking/v3r2/tracking`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify([{ trackingNumber }]),
+    })
+    : fetch(`${USPS_BASE}/tracking/v3/tracking/${enc(trackingNumber)}?expand=DETAIL`, {
+      headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+    });
+  const r = await req;
+  return { status: r.status, text: await r.text() };
+}
 async function uspsTrack(trackingNumber) {
   const token = await uspsToken();
-  const r = await fetch(`${USPS_BASE}/tracking/v3/tracking/${enc(trackingNumber)}?expand=DETAIL`, {
-    headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
-  });
-  if (r.status === 429) { const e = new Error('USPS rate limit'); e.rateLimited = true; throw e; }
-  if (r.status === 401) uspsTokenCache = null;
-  const text = await r.text();
-  if (!r.ok) throw new Error(`USPS track ${r.status}: ${text.slice(0, 200)}`);
-  return normalizeUsps(text ? JSON.parse(text) : {});
+  const order = uspsVersion ? [uspsVersion] : ['v3r2', 'v3'];
+  let last = null;
+  for (const v of order) {
+    const { status, text } = await uspsCall(v, token, trackingNumber);
+    if (status === 429) { const e = new Error('USPS rate limit'); e.rateLimited = true; throw e; }
+    if (status >= 200 && status < 300) {
+      uspsVersion = v;
+      let j = text ? JSON.parse(text) : {};
+      if (Array.isArray(j)) j = j[0] || {};
+      if (j && j.trackingResults) j = (j.trackingResults[0] || {});
+      if (j && j.trackingInfo) j = j.trackingInfo;
+      return normalizeUsps(j);
+    }
+    last = `USPS track ${v} ${status}: ${text.slice(0, 220)}`;
+    if (!(status === 401 || status === 403 || status === 404 || status === 405)) break;
+  }
+  uspsTokenCache = null;
+  throw new Error(last || 'USPS track failed');
+}
+// Diagnostic for the staff page: which scope the token has and what each
+// tracking version answers for one number (no secrets returned).
+async function uspsProbe(trackingNumber) {
+  const out = {};
+  try {
+    uspsTokenCache = null;
+    const token = await uspsToken();
+    out.token_scope = uspsTokenCache && uspsTokenCache.scope;
+    for (const v of ['v3r2', 'v3']) {
+      const { status, text } = await uspsCall(v, token, trackingNumber);
+      out[v] = { status, body: text.slice(0, 600) };
+    }
+  } catch (e) { out.error = String(e.message || e).slice(0, 300); }
+  return out;
 }
 const USPS_NUMBER = /^(9[2-5]\d{18,24}|E[A-Z]\d{9}US|[A-Z]{2}\d{9}US)$/i;
 
@@ -1019,7 +1060,7 @@ module.exports = {
   // constants
   OPEN_STATES, PRE_SHIP_DECISIONS, POST_SHIP_DECISIONS, DECISION_TEXT, KIND_TEXT, STAFF_EMAILS,
   // utils
-  addBusinessDays, cleanLine2, cleanEmail, esc, addressVerdict, classifyTracking, v2CarrierCode, normalizeUps, upsStatusCode, upsGmtIso, normalizeUsps, uspsStatusCode, trackShipment, carrierLabel, trackingUrl,
+  addBusinessDays, cleanLine2, cleanEmail, esc, addressVerdict, classifyTracking, v2CarrierCode, normalizeUps, upsStatusCode, upsGmtIso, normalizeUsps, uspsStatusCode, uspsProbe, trackShipment, carrierLabel, trackingUrl,
   pickAddress, validateAddress, shipToSnapshot,
   // data
   sb, sbPatch, guardedClients, clientLabel,
