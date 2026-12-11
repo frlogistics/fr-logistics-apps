@@ -306,6 +306,7 @@ const SVCS_TEMPLATE = [
   {id:'STO_LBIN',     code:'STO_LBIN',     name:'Large Bin Storage',             cat:'Storage', unit:'per bin / mo',    src:null,      dq:1, desc:'Large shelf bin storage'},
   {id:'STO_SBIN',     code:'STO_SBIN',     name:'Small Bin Storage',             cat:'Storage', unit:'per bin / mo',    src:null,      dq:1, desc:'Small shelf bin storage'},
   {id:'STO_LT',       code:'STO_LT',       name:'Long-Term Storage (180+ days)', cat:'Storage', unit:'per rack / mo',   src:null,      dq:0, desc:'Inventory >180 days without movement', note:'Surcharge applied to aged inventory'},
+  {id:'STO_RACK_OVS', code:'STO_RACK_OVS', name:'Oversize Rack Position', cat:'Storage', unit:'per rack / mo',   src:null,      dq:0, desc:'Pallet larger than the 48x40 standard footprint', note:'Full month, not prorated'},
 
   // ─── INBOUND / RECEIVING ────────────────────────────────────────────────
   {id:'INB_CARTON',   code:'INB_CARTON',   name:'Inbound Cartons',               cat:'Inbound / Receiving', unit:'per carton', src:null, dq:0, desc:'Receiving fee per inbound carton'},
@@ -1189,7 +1190,7 @@ function buildWelcomeGuidePDF(c, es, code, opts) {
       ['Administracion y facturacion','info@fr-logistics.net'],
       ['WhatsApp','+1 305 240 3172'],
       ['Horario de recepcion','Lunes a viernes, 9:00 AM - 5:00 PM ET (feriados federales cerrado)'],
-      ['Corte de despacho','2:00 PM ET — lo que entra despues sale el siguiente dia habil']],
+      ['Corte de despacho','1:00 PM ET — lo que entra despues sale el siguiente dia habil']],
     sla:'Nuestro compromiso de servicio',
     slaP:'Despachamos dentro de 24 horas habiles desde que recibimos tu instruccion completa (mercancia en almacen + informacion de la orden). Medido sobre nuestro historial real de operaciones, cumplimos ese plazo en el 93.8% de los casos. Horas habiles = lunes a viernes, 9:00 AM - 5:00 PM ET.',
     slaNoteT:'Que puede parar el reloj',
@@ -1242,7 +1243,7 @@ function buildWelcomeGuidePDF(c, es, code, opts) {
       ['Admin and billing','info@fr-logistics.net'],
       ['WhatsApp','+1 305 240 3172'],
       ['Receiving hours','Monday to Friday, 9:00 AM - 5:00 PM ET (closed on federal holidays)'],
-      ['Dispatch cut-off','2:00 PM ET — anything after that ships the next business day']],
+      ['Dispatch cut-off','1:00 PM ET — anything after that ships the next business day']],
     sla:'Our service commitment',
     slaP:'We dispatch within 24 business hours of receiving your complete instruction (goods in the warehouse plus order information). Measured against our real operating history, we meet that window 93.8% of the time. Business hours = Monday to Friday, 9:00 AM - 5:00 PM ET.',
     slaNoteT:'What stops the clock',

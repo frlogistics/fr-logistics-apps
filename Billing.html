@@ -365,6 +365,7 @@ const API_KEY_TO_LINE_KEY = {
   'STO_LBIN':      'storage_lbin',
   'STO_SBIN':      'storage_sbin',
   'STO_LT':        'storage_lt',
+  'STO_RACK_OVS':  'storage_ovs',
   // Prep
   'PRP_FNSKU':     'labeling',
   'PRP_POLY':      'poly_bag',
@@ -797,6 +798,7 @@ function getBillingLines(client) {
     {cat:'Storage', id:'storage_lbin', name:'Storage — Large Bin',           sku:'STO_LBIN', unit:'bins/mo',  rate:r.storage_lbin||0, qty:0, auto:false, tip:'Enter occupied large bins'},
     {cat:'Storage', id:'storage_sbin', name:'Storage — Small Bin',           sku:'STO_SBIN', unit:'bins/mo',  rate:r.storage_sbin||0, qty:0, auto:false, tip:'Enter occupied small bins'},
     {cat:'Storage', id:'storage_lt',   name:'Long-Term Storage (180+ days)', sku:'STO_LT',   unit:'racks/mo', rate:r.storage_lt||0,   qty:0, auto:false, tip:'Inventory >180 days without movement', optional:true},
+    {cat:'Storage', id:'storage_ovs',  name:'Oversize Rack Position', sku:'STO_RACK_OVS', unit:'racks/mo', rate:r.storage_ovs||60, qty:0, auto:false, tip:'Pallet larger than 48x40. Full month, not prorated', optional:true},
 
     // ─── FULFILLMENT ────────────────────────────────────────────────────────
     {cat:'Fulfillment', id:'pick_pack_sm',  name:'Pick & Pack — Small (≤1.5 lb)',     sku:'FUL_PP_SM',  unit:'orders', rate:r.pick_pack_sm||0, qty:0, auto:true,  tip:'Auto from ShipStation — orders ≤1.5 lb', optional:true},
@@ -1764,6 +1766,7 @@ function genCSV() {
     'STO_LBIN':         'Storage & Warehousing:Storage Fees Large Bin',
     'STO_SBIN':         'Storage & Warehousing:Storage Fees Small Bin',
     'STO_LT':           'Storage & Warehousing:Long-Term Storage Fees',
+    'STO_RACK_OVS':     'Storage & Warehousing:Oversize Storage Fees',
     // Fulfillment
     'FUL_PP1':          'Fulfillment Service:Fulfillment Process (Pick & Pack)',  // legacy
     // Pick & Pack weight tiers — resolvable by canonical sku AND by row id.

@@ -119,6 +119,7 @@ const RATE_COLUMN_MAP = {
   "STO_LBIN":      "storage_lbin",
   "STO_SBIN":      "storage_sbin",
   "STO_LT":        "storage_lt",
+  "STO_RACK_OVS":  "storage_ovs",
   // Prep
   "PRP_FNSKU":     "labeling",
   "PRP_POLY":      "poly_bag",

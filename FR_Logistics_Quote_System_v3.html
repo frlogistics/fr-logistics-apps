@@ -593,6 +593,7 @@ const SVCS_TEMPLATE = [
   {id:'STO_LBIN',     code:'STO_LBIN',     name:'Large Bin Storage',             cat:'Storage', unit:'per bin / mo',    src:null,      dq:1, desc:'Large shelf bin storage'},
   {id:'STO_SBIN',     code:'STO_SBIN',     name:'Small Bin Storage',             cat:'Storage', unit:'per bin / mo',    src:null,      dq:1, desc:'Small shelf bin storage'},
   {id:'STO_LT',       code:'STO_LT',       name:'Long-Term Storage (180+ days)', cat:'Storage', unit:'per rack / mo',   src:null,      dq:0, desc:'Inventory >180 days without movement', note:'Surcharge applied to aged inventory'},
+  {id:'STO_RACK_OVS', code:'STO_RACK_OVS', name:'Oversize Rack Position', cat:'Storage', unit:'per rack / mo',   src:null,      dq:0, desc:'Pallet larger than the 48x40 standard footprint', note:'Full month, not prorated'},
 
   // ─── INBOUND / RECEIVING ────────────────────────────────────────────────
   {id:'INB_CARTON',   code:'INB_CARTON',   name:'Inbound Cartons',               cat:'Inbound / Receiving', unit:'per carton', src:null, dq:0, desc:'Receiving fee per inbound carton'},

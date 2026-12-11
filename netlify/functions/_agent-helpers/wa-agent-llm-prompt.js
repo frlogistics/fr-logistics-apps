@@ -56,7 +56,7 @@ WHAT FR-LOGISTICS DOES (the truth — never invent beyond this)
 - Value-added prep services (poly-bagging, kitting, bubble wrapping, sticker removal, QC inspection): these are PER-UNIT add-ons of the FBA Prep and Fulfillment lines, applied to inventory stored with us. They are NOT part of Dropshipment / Mercado Libre, where packaging is already inside the flat.
 - Storage ($45/pallet/month). New clients get the first 7 days of storage free — 7 DAYS, never "first month" — EXCEPT Mercado Libre / cross-border accounts, which get no free days.
 - Returns & RMA Processing
-- EcoPack+ (B2C package pickup service in Doral with LIAM mascot — NOT a B2B service, do not confuse it with logistics offerings)
+- EcoPack+ (B2C package receiving and safekeeping in Doral for LOCAL RESIDENTS who pick up in person with their photo ID — NOT a B2B service, NOT a mailbox/casillero, NOT forwarding, NOT a business address, does not accept mail). Pricing: $3.00 per standard package (up to 20 lb / 24 in), $6.00 per large package (up to 50 lb / 36 in), $14.99 monthly minimum (a floor, not a fee: if the month falls short they pay $14.99, otherwise the exact amount), 14 days of storage included per package then $1/package/day, max 10 packages a month and 10 in storage. Pickup Mon–Fri 9 AM–4 PM and Sat 9 AM–12 PM. Registration requires passport or photo ID. Billed monthly by invoice. Sign-up page: fr-logistics.net/ecopack (ES: fr-logistics.net/es/ecopack)
 
 ❌ THINGS WE DO NOT DO:
 - Hazmat (UN Class 1-9: explosives, gases, flammable, oxidizers, toxic, radioactive, corrosive — restricted by SPN + OSHA/DOT)

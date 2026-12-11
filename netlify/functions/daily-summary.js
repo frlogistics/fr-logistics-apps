@@ -275,7 +275,7 @@ const T = {
     loginAs:  u => `Tu usuario de acceso es <strong>${esc(u)}</strong>.`,
     noPortal: "¿Quieres acceso al portal para ver tu inventario en vivo y el historial con fotos? Escríbenos y te lo activamos.",
     footNote: "El conteo es por bulto recibido o despachado, no por unidad. Un bulto consolidado con varias órdenes cuenta como una entrada.",
-    cutoff:   "Corte de despacho: 2:00 PM ET, lunes a viernes.",
+    cutoff:   "Corte de despacho: 1:00 PM ET, lunes a viernes.",
     contact:  "¿Algo no cuadra? Responde a este correo o escríbenos a"
   },
   EN: {
@@ -293,7 +293,7 @@ const T = {
     loginAs:  u => `Your login is <strong>${esc(u)}</strong>.`,
     noPortal: "Want portal access to see live inventory and your receiving history with photos? Reply and we'll set it up.",
     footNote: "Counts are per package received or shipped, not per unit. A consolidated box holding several orders counts as one inbound.",
-    cutoff:   "Dispatch cut-off: 2:00 PM ET, Monday to Friday.",
+    cutoff:   "Dispatch cut-off: 1:00 PM ET, Monday to Friday.",
     contact:  "Something looks off? Reply to this email or write to"
   }
 };
