@@ -465,7 +465,74 @@ async function notifyClientNew(client, e) {
 }
 
 async function notifyStaff(subject, inner) {
+  if (BATCH) { BATCH.staff.push({ subject, inner }); return; }
   try { await sendEmail({ to: STAFF_EMAILS, subject, html: mailShell(subject, inner) }); } catch (e) { console.warn('[delivery-guard] staff email failed:', e.message); }
+}
+
+// ─── one email per run ───────────────────────────────────────────────────────
+// During a monitor run, new cases and reminders are queued here instead of
+// being emailed one by one. At the end of the run each client gets ONE email
+// listing all of its cases (cc staff) and the staff gets ONE email with the
+// internal notices. Outside a run (portal decisions) emails go out right away.
+let BATCH = null;
+
+function queueClientCase(client, exc, { reminder = false } = {}) {
+  if (!BATCH || !client) return false;
+  const k = client.id;
+  if (!BATCH.clients.has(k)) BATCH.clients.set(k, { client, cases: [] });
+  BATCH.clients.get(k).cases.push({ exc, reminder });
+  return true;
+}
+
+async function notifyClientDigest(client, cases) {
+  if (cases.length === 1 && !cases[0].reminder) return notifyClientNew(client, cases[0].exc);
+  const to = clientRecipients(client);
+  if (!to.length || client.email_notifications === false) return false;
+  const es = String(client.lang || '').toUpperCase() === 'ES';
+  const n = cases.length;
+  const fmtDue = (d) => d ? new Date(d).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'America/New_York' }) : '';
+  const blocks = cases.map(({ exc: e, reminder }, i) => {
+    const what = (KIND_TEXT[e.kind] || KIND_TEXT.exception)[es ? 'es' : 'en'];
+    const due = reminder ? '' : fmtDue(e.due_at);
+    const tag = reminder ? (es ? ' · recordatorio' : ' · reminder') : '';
+    const note = e.kind === 'address_pre_ship'
+      ? (es ? 'No se despacha hasta que confirmes o corrijas la dirección.' : 'Will not ship until the address is confirmed or corrected.')
+      : (es ? 'Si no decides a tiempo, el paquete se deja regresar y vuelve a tu inventario.' : 'If no decision arrives in time, the package is left to return and goes back to your inventory.');
+    return `<div style="margin:14px 0 6px;font-weight:700;color:#065F46">${i + 1}. ${es ? 'Orden' : 'Order'} ${esc(e.order_number)}${tag}</div>
+      <div style="font-size:13px">${esc(what)}</div>${excRows(e)}
+      <div style="font-size:12px;color:#92400e">${esc(note)}${due ? ` ${es ? 'Decide antes del' : 'Decide by'} <b>${esc(due)}</b>.` : ''}</div>`;
+  }).join('');
+  const orders = cases.map((c) => c.exc.order_number);
+  const list = orders.length > 4 ? orders.slice(0, 4).join(', ') + '…' : orders.join(', ');
+  const title = es ? `Acción requerida · ${n} órdenes con incidencia` : `Action needed · ${n} orders need a decision`;
+  const intro = es
+    ? `<p>Estas ${n} órdenes necesitan tu decisión. Entra al <a href="${PORTAL_URL}" style="color:#065F46;font-weight:700">Client Portal</a> → pestaña <b>Exceptions</b>, donde las ves todas juntas.</p>`
+    : `<p>These ${n} orders need your decision. Please open the <a href="${PORTAL_URL}" style="color:#065F46;font-weight:700">Client Portal</a> → <b>Exceptions</b> tab, where they are all listed.</p>`;
+  const outro = es
+    ? '<p style="font-size:12px;color:#475569">Los cargos del carrier se facturan al costo + el % acordado.</p>'
+    : '<p style="font-size:12px;color:#475569">Carrier charges are billed at carrier cost plus the agreed %.</p>';
+  await sendEmail({ to, cc: STAFF_EMAILS, subject: `${title} (${list})`, html: mailShell(title, intro + blocks + outro) });
+  return true;
+}
+
+async function flushBatch(report) {
+  const b = BATCH; BATCH = null;
+  if (!b) return;
+  for (const { client, cases } of b.clients.values()) {
+    try {
+      if (await notifyClientDigest(client, cases)) {
+        const ids = cases.filter((c) => !c.reminder).map((c) => c.exc.id);
+        if (ids.length) await sbPatch(`shipment_exceptions?id=in.(${ids.join(',')})`, { notified_at: new Date().toISOString() });
+        report.client_emails = (report.client_emails || 0) + 1;
+      }
+    } catch (e) { report.errors.push(`client digest ${client.client_code || client.id}: ${String(e.message || e).slice(0, 200)}`); }
+  }
+  if (b.staff.length) {
+    const subject = b.staff.length === 1 ? b.staff[0].subject : `Delivery Guard · ${b.staff.length} internal notices`;
+    const inner = b.staff.map((x) => `<div style="margin:12px 0 4px;font-weight:700;color:#065F46">${esc(x.subject.replace(/^Delivery Guard · /, ''))}</div>${x.inner}`).join('<hr style="border:0;border-top:1px solid #e2e8f0">');
+    try { await sendEmail({ to: STAFF_EMAILS, subject, html: mailShell(subject, inner) }); report.staff_emails = 1; }
+    catch (e) { report.errors.push(`staff digest: ${String(e.message || e).slice(0, 200)}`); }
+  }
 }
 
 // ─── exceptions ──────────────────────────────────────────────────────────────
@@ -495,6 +562,7 @@ async function openException(row, client, { notify = true } = {}) {
     if (/23505|duplicate/i.test(e.message)) return { exc: await findOpenException(row.dedupe_key), created: false };
     throw e;
   }
+  if (notify && client && queueClientCase(client, exc)) return { exc, created: true };
   if (notify && client) {
     try {
       if (await notifyClientNew(client, exc)) {
@@ -643,6 +711,7 @@ async function runMonitor({ timeBudgetMs = 20000 } = {}) {
 
   const clients = await guardedClients();
   if (!clients.length) return { ...report, note: 'No client has delivery_guard enabled' };
+  BATCH = { clients: new Map(), staff: [] };
   const byId = Object.fromEntries(clients.map((c) => [c.id, c]));
   const ids = clients.map((c) => c.id).join(',');
   const since = isoDaysAgo(ORDER_LOOKBACK_DAYS);
@@ -800,7 +869,7 @@ async function runMonitor({ timeBudgetMs = 20000 } = {}) {
         if (e.reminded_at) continue;
         await sbPatch(`shipment_exceptions?id=eq.${e.id}`, { reminded_at: nowIso, updated_at: nowIso });
         const c = byId[e.client_id];
-        if (c) { try { await notifyClientNew(c, { ...e, due_at: null }); } catch (x) { err('reminder', x); } }
+        if (c) queueClientCase(c, { ...e, due_at: null }, { reminder: true });
         await notifyStaff(`Delivery Guard · ${e.order_number}: address still not confirmed`,
           `${excRows(e)}<p>The client has not confirmed or corrected the address within ${DECISION_DAYS} business days. The order stays on hold in ShipStation. Please call the client.</p>`);
         report.reminders++;
@@ -815,6 +884,7 @@ async function runMonitor({ timeBudgetMs = 20000 } = {}) {
     }
   } catch (e) { err('overdue', e); }
 
+  await flushBatch(report);
   report.elapsed_ms = Date.now() - started;
   return report;
 }
