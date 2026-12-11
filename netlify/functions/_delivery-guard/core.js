@@ -313,6 +313,98 @@ async function upsTrack(trackingNumber) {
   if (!r.ok) throw new Error(`UPS track ${r.status}: ${text.slice(0, 200)}`);
   return normalizeUps(text ? JSON.parse(text) : {});
 }
+// ─── USPS Tracking API 3.0 (10-dec-2026) ─────────────────────────────────────
+// Same reason as UPS: ShipStation V2 tracking is not in our plan. USPS labels
+// are tracked against USPS's own API (developers.usps.com, app "FR Logistics
+// Delivery Guard", Default Access). Credentials in public.app_secrets:
+// name='usps_client_id' (Consumer Key) and 'usps_client_secret'.
+// The answer is normalised to the ssTrack shape so classifyTracking and the
+// poll loop do not change.
+const USPS_BASE = 'https://apis.usps.com';
+let uspsCredsCache;
+let uspsTokenCache = null;
+async function uspsCreds() {
+  if (uspsCredsCache !== undefined) return uspsCredsCache;
+  try {
+    const rows = await sb('app_secrets?select=name,value&name=in.(usps_client_id,usps_client_secret)');
+    const m = Object.fromEntries((rows || []).map((r) => [r.name, String(r.value || '').trim()]));
+    uspsCredsCache = m.usps_client_id && m.usps_client_secret ? { id: m.usps_client_id, secret: m.usps_client_secret } : null;
+  } catch (e) {
+    uspsCredsCache = null;
+  }
+  return uspsCredsCache;
+}
+async function uspsToken() {
+  if (uspsTokenCache && uspsTokenCache.exp > Date.now() + 60000) return uspsTokenCache.token;
+  const c = await uspsCreds();
+  if (!c) throw new Error('USPS API credentials missing (app_secrets: usps_client_id / usps_client_secret)');
+  const r = await fetch(`${USPS_BASE}/oauth2/v3/token`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ grant_type: 'client_credentials', client_id: c.id, client_secret: c.secret }),
+  });
+  const text = await r.text();
+  if (!r.ok) throw new Error(`USPS oauth ${r.status}: ${text.slice(0, 200)}`);
+  const j = JSON.parse(text);
+  uspsTokenCache = { token: j.access_token, exp: Date.now() + (Number(j.expires_in) || 3600) * 1000 };
+  return uspsTokenCache.token;
+}
+// USPS statusCategory / event code → ShipEngine-style status_code.
+function uspsStatusCode(category, eventCode, text) {
+  const c = String(category || '').toLowerCase();
+  const t = String(text || '').toLowerCase();
+  if (c === 'delivered' || eventCode === '01') return 'DE';
+  if (/delivery attempt|notice left/.test(c) || ['02', '53', '54', '55', '56'].includes(eventCode)) return 'AT';
+  if (/alert|return|undeliverable|exception/.test(c) || /undeliverable|return to sender|returned to sender/.test(t)) return 'EX';
+  if (/pre-?shipment|label created/.test(c)) return 'AC';
+  if (!c) return 'UN';
+  return 'IT';
+}
+function uspsIso(ev) {
+  const g = ev.GMTTimestamp || ev.gmtTimestamp;
+  if (g) { const d = Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(g) ? g : g + 'Z'); if (!Number.isNaN(d)) return new Date(d).toISOString(); }
+  const l = ev.eventTimestamp;
+  if (l) { const d = Date.parse(l); if (!Number.isNaN(d)) return new Date(d).toISOString(); }
+  return null;
+}
+function normalizeUsps(json) {
+  const j = json || {};
+  if (j.error) throw new Error(`USPS track: ${(j.error.message || j.error.code || JSON.stringify(j.error)).toString().slice(0, 160)}`);
+  const events = (j.trackingEvents || []).map((e) => {
+    const where = [e.eventCity, e.eventState].filter(Boolean).join(', ');
+    let desc = [e.eventType, where].filter(Boolean).join(' — ');
+    // USPS says "Available for Pickup" at a Post Office: say it the way
+    // classifyTracking already reads a held package.
+    if (/available for pick ?up/i.test(e.eventType || '')) desc = `Held for pickup at Post Office — ${where}`;
+    return { occurred_at: uspsIso(e), description: desc, type: e.eventCode || null };
+  });
+  const last = events[0] || {};
+  const category = j.statusCategory || '';
+  let summary = j.statusSummary || j.status || last.description || null;
+  if (/available for pick ?up/i.test(category)) summary = `Held for pickup at Post Office. ${summary || ''}`.trim();
+  const code = uspsStatusCode(category, last.type, [j.status, summary].join(' '));
+  return {
+    status_code: code,
+    status_description: summary,
+    carrier_status_description: j.status || category || null,
+    exception_description: code === 'EX' ? (j.status || summary) : null,
+    actual_delivery_date: code === 'DE' ? (last.occurred_at || null) : null,
+    events,
+  };
+}
+async function uspsTrack(trackingNumber) {
+  const token = await uspsToken();
+  const r = await fetch(`${USPS_BASE}/tracking/v3/tracking/${enc(trackingNumber)}?expand=DETAIL`, {
+    headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+  });
+  if (r.status === 429) { const e = new Error('USPS rate limit'); e.rateLimited = true; throw e; }
+  if (r.status === 401) uspsTokenCache = null;
+  const text = await r.text();
+  if (!r.ok) throw new Error(`USPS track ${r.status}: ${text.slice(0, 200)}`);
+  return normalizeUsps(text ? JSON.parse(text) : {});
+}
+const USPS_NUMBER = /^(9[2-5]\d{18,24}|E[A-Z]\d{9}US|[A-Z]{2}\d{9}US)$/i;
+
 // One entry point for the poll loop: UPS numbers go to UPS when the
 // credentials exist; everything else (and UPS without credentials) still
 // tries ShipStation V2, so the day the plan includes tracking it just works.
@@ -320,6 +412,9 @@ async function trackShipment(v1CarrierCode, trackingNumber) {
   const fam = v2CarrierCode(v1CarrierCode);
   if (fam === 'ups' || /^1Z[0-9A-Z]{16}$/i.test(String(trackingNumber || ''))) {
     if (await upsCreds()) return upsTrack(trackingNumber);
+  }
+  if (fam === 'stamps_com' || USPS_NUMBER.test(String(trackingNumber || '').replace(/\s/g, ''))) {
+    if (await uspsCreds()) return uspsTrack(String(trackingNumber).replace(/\s/g, ''));
   }
   return ssTrack(fam, trackingNumber);
 }
@@ -333,7 +428,7 @@ function classifyTracking(t) {
     .filter(Boolean).join(' | ').toLowerCase();
 
   if (/return(ed|ing)? to (the )?(sender|shipper)|returning to shipper|rts\b/.test(text)) return 'return_to_sender';
-  if (/apartment|suite|unit number|address (is )?(incorrect|incomplete|insufficient|invalid)|bad address|address correction|incorrect address/.test(text)) return 'address';
+  if (/apartment|suite|unit number|address (is )?(incorrect|incomplete|insufficient|invalid)|bad address|address correction|incorrect address|insufficient address|no such (number|street)|no mail receptacle/.test(text)) return 'address';
   // A package that is delivered is judged on its CURRENT reading only: older
   // events ("Delivered to UPS Access Point" two scans back) must not turn a
   // later home delivery into a case (10-dec-2026: 4 false cases this way).
@@ -366,8 +461,8 @@ const KIND_TEXT = {
     es: 'El carrier reporta un problema con la dirección (por ejemplo, número de apartamento faltante o inválido).',
   },
   access_point: {
-    en: 'The package could not be delivered to the door and is being held at a UPS Access Point. Only the person named on the label can pick it up, with a photo ID.',
-    es: 'El paquete no se pudo entregar en la puerta y está retenido en un UPS Access Point. Solo la persona del label puede retirarlo, con ID con foto.',
+    en: 'The package could not be delivered to the door and is being held for pickup (UPS Access Point or Post Office). Only the person named on the label can pick it up, with a photo ID.',
+    es: 'El paquete no se pudo entregar en la puerta y está retenido para retiro (UPS Access Point u oficina de correo). Solo la persona del label puede retirarlo, con ID con foto.',
   },
   attempt: {
     en: 'The carrier attempted delivery and could not complete it (often: signature required and nobody available).',
@@ -924,7 +1019,7 @@ module.exports = {
   // constants
   OPEN_STATES, PRE_SHIP_DECISIONS, POST_SHIP_DECISIONS, DECISION_TEXT, KIND_TEXT, STAFF_EMAILS,
   // utils
-  addBusinessDays, cleanLine2, cleanEmail, esc, addressVerdict, classifyTracking, v2CarrierCode, normalizeUps, upsStatusCode, upsGmtIso, trackShipment, carrierLabel, trackingUrl,
+  addBusinessDays, cleanLine2, cleanEmail, esc, addressVerdict, classifyTracking, v2CarrierCode, normalizeUps, upsStatusCode, upsGmtIso, normalizeUsps, uspsStatusCode, trackShipment, carrierLabel, trackingUrl,
   pickAddress, validateAddress, shipToSnapshot,
   // data
   sb, sbPatch, guardedClients, clientLabel,
