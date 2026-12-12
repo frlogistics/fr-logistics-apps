@@ -64,6 +64,32 @@ async function getEscalatedMail(start, end) {
   }
 }
 
+// ── USPS packages not delivered yet (no free USPS tracking API) ──
+// Delivery Guard can't track USPS (USPS charges for its Tracking API), so the
+// report lists USPS labels of the last 14 days that are not delivered, with a
+// link to USPS's free tracking page (up to 35 numbers per link).
+async function getUspsOpen() {
+  try {
+    const since = new Date(Date.now() - 14 * 86400000).toISOString();
+    const url = `${SUPABASE_URL}/rest/v1/shipment_tracking?select=tracking_number,order_number,ship_date,client_id` +
+      `&carrier_code=ilike.*stamps*&voided=is.false&delivered_at=is.null&created_at=gte.${encodeURIComponent(since)}` +
+      `&order=created_at.asc&limit=200`;
+    const res = await fetch(url, { headers: { "apikey": SUPABASE_KEY, "Authorization": `Bearer ${SUPABASE_KEY}` } });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return await res.json();
+  } catch (e) {
+    console.warn("[daily-ops-report] USPS list unavailable:", e.message);
+    return null;
+  }
+}
+const uspsLinks = (rows) => {
+  const out = [];
+  for (let i = 0; i < rows.length; i += 35) {
+    out.push("https://tools.usps.com/go/TrackConfirmAction?tLabels=" + rows.slice(i, i + 35).map((r) => encodeURIComponent(r.tracking_number)).join("%2C"));
+  }
+  return out;
+};
+
 const escHtml = (v) => String(v == null ? "" : v).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
 // ── ShipStation: shipped orders today (total + by store) ────────  ▼ NEW BLOCK
@@ -152,7 +178,7 @@ async function getInventoryKPIs() {
 }
 
 // ── Build HTML + plain text email ───────────────────────────────
-function buildEmail(label, shipments, kpis, ss, esc) {  // ▼ added ss param
+function buildEmail(label, shipments, kpis, ss, esc, usps) {  // ▼ added ss param
   const inbound  = shipments.filter(r => r.direction === "Inbound");
   const outbound = shipments.filter(r => r.direction === "Outbound");
 
@@ -215,6 +241,17 @@ function buildEmail(label, shipments, kpis, ss, esc) {  // ▼ added ss param
         ${m.reason ? `<div style="margin-top:2px;color:#92400e;font-size:11.5px">Why: ${escHtml(m.reason)}</div>` : ""}
       </td>
     </tr>`).join("");
+  const uspsRows = usps || [];
+  const uspsSection = usps === null ? "" : `
+    <div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:16px;margin-bottom:20px">
+      <h2 style="margin:0 0 6px;font-size:15px;color:#0f172a;font-weight:900">📮 USPS not delivered yet — last 14 days (${uspsRows.length})</h2>
+      ${uspsRows.length ? `
+        <p style="margin:0 0 8px;font-size:12px;color:#64748b">USPS is not tracked automatically. Open the link to check them all on usps.com.</p>
+        ${uspsLinks(uspsRows).map((u, i) => `<a href="${u}" style="display:inline-block;background:#065F46;color:#fff;text-decoration:none;font-weight:700;font-size:12.5px;padding:7px 12px;border-radius:8px;margin:0 6px 6px 0">Check on USPS${uspsLinks(uspsRows).length > 1 ? " (" + (i + 1) + ")" : ""}</a>`).join("")}
+        <div style="font-size:11.5px;color:#475569;margin-top:6px">${uspsRows.map((r) => `${escHtml(r.order_number || "—")} · ${escHtml(r.tracking_number)}`).join("<br>")}</div>`
+      : `<p style="color:#94a3b8;font-size:13px;text-align:center;padding:8px 0;margin:0">No open USPS packages.</p>`}
+    </div>`;
+
   const escSection = esc === null
     ? `<div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:14px;margin-bottom:20px;color:#94a3b8;font-size:12px;text-align:center">📧 Mail Assistant data unavailable.</div>`
     : `
@@ -314,6 +351,9 @@ function buildEmail(label, shipments, kpis, ss, esc) {  // ▼ added ss param
   <!-- For Jose -->
   ${escSection}
 
+  <!-- USPS -->
+  ${uspsSection}
+
   <!-- ShipStation -->            ${/* ▼ NEW */ ""}
   ${ssSection}
 
@@ -341,6 +381,8 @@ function buildEmail(label, shipments, kpis, ss, esc) {  // ▼ added ss param
     `Total:     ${shipments.length}`,
     ``,
     `FOR JOSE — ESCALATED EMAILS: ${esc ? esc.length : "unavailable"}`,
+    `USPS NOT DELIVERED (14 days): ${usps ? usps.length : "unavailable"}`,
+    ...(usps && usps.length ? uspsLinks(usps).map((u) => `  ${u}`) : []),
     ...(esc || []).map((m) => `  - ${m.subject || "(no subject)"} — ${m.from_name || m.from_email || ""}${m.reason ? " (" + m.reason + ")" : ""}`),
     ``,
     clientsSorted.length
@@ -424,16 +466,17 @@ export default async (req) => {
     const { start, end, label, dateStr } = getTodayRange();
     console.log("[daily-ops-report] Range:", start, "→", end);
 
-    const [shipments, kpis, ss, esc] = await Promise.all([
+    const [shipments, kpis, ss, esc, usps] = await Promise.all([
       getTodayShipments(start, end),
       getInventoryKPIs(),
       getShipStationToday(dateStr),
-      getEscalatedMail(start, end)
+      getEscalatedMail(start, end),
+      getUspsOpen()
     ]);
 
     console.log(`[daily-ops-report] ${shipments.length} shipments | KPIs: ${kpis ? "ok" : "unavailable"} | SS: ${ss ? ss.total : "unavailable"}`);
 
-    const { html, text } = buildEmail(label, shipments, kpis, ss, esc);  // ▼ pass ss
+    const { html, text } = buildEmail(label, shipments, kpis, ss, esc, usps);  // ▼ pass ss
     const result = await sendEmail(html, text, label);
 
     console.log("[daily-ops-report] Email sent →", result.id || JSON.stringify(result));
