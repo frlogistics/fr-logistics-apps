@@ -273,6 +273,18 @@
       </div>
     </div>
 
+    <!-- BIL_QBO_INV (2026-12-15): one line for charges already itemized in a QBO invoice -->
+    <div class="grid-2" id="qbo-box" style="margin-top:14px;display:none">
+      <div class="field">
+        <label for="f-qbo-desc">Invoice line description</label>
+        <input type="text" id="f-qbo-desc" maxlength="160" placeholder="e.g. Wholesale orders PEAD05 · Dec 11–15">
+      </div>
+      <div class="field">
+        <label for="f-qbo-amount">Amount (US$) — QBO invoice total for this line</label>
+        <input type="number" id="f-qbo-amount" step="0.01" min="0" placeholder="0.00">
+      </div>
+    </div>
+
     <div class="grid-2" style="margin-top:14px">
       <div class="field">
         <label for="f-ref">Reference (optional)</label>
@@ -423,6 +435,12 @@ function refreshRateUI() { onServiceChange(); }
 
 let CLIENTS = [];
 let CATALOG = [];
+// Consolidated invoice: the amount and description are typed here because the
+// detail already lives in a QuickBooks invoice. Qty is always 1; the Reference
+// carries the QBO invoice # so both systems can be crossed.
+const QBO_CODE = 'BIL_QBO_INV';
+function isQbo(code) { return code === QBO_CODE; }
+function qboAmount() { return Math.round(parseFloat(document.getElementById('f-qbo-amount').value || 0) * 100) / 100; }
 let ENTRIES = [];
 
 // ════════════════════════════════════════════════════════════════════
@@ -439,6 +457,7 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('f-service').addEventListener('change', onServiceChange);
   document.getElementById('f-client').addEventListener('change', loadClientRates);
   document.getElementById('f-qty').addEventListener('input', updateEstimate);
+  document.getElementById('f-qbo-amount').addEventListener('input', updateEstimate);
   document.getElementById('btn-save').addEventListener('click', saveEntry);
   document.getElementById('btn-clear').addEventListener('click', clearForm);
 
@@ -606,6 +625,8 @@ function onServiceChange() {
   const svc  = CATALOG.find(s => s.service_code === code);
   if (!svc) {
     document.getElementById('f-unit').value = '—';
+    document.getElementById('qbo-box').style.display = 'none';
+    document.getElementById('f-qty').disabled = false;
     updateEstimate();
     return;
   }
@@ -621,8 +642,15 @@ function onServiceChange() {
   if (refEl) {
     refEl.placeholder = svc.service_code === 'B2B_RETAIL'
       ? 'REQUIRED for B2B: exact ShipStation order # (e.g. NM-USA-09-p1)'
-      : 'e.g. INB-2026-0418, Order #12345';
+      : isQbo(svc.service_code)
+        ? 'REQUIRED: QuickBooks invoice # (e.g. 1249)'
+        : 'e.g. INB-2026-0418, Order #12345';
   }
+  const qbo = isQbo(svc.service_code);
+  document.getElementById('qbo-box').style.display = qbo ? '' : 'none';
+  const qtyEl = document.getElementById('f-qty');
+  if (qbo) { qtyEl.value = '1'; qtyEl.disabled = true; document.getElementById('f-unit').value = 'per invoice · amount typed below'; }
+  else { qtyEl.disabled = false; }
   updateEstimate();
 }
 
@@ -635,7 +663,7 @@ function updateEstimate() {
     document.getElementById('estimate-formula').textContent = '';
     return;
   }
-  const unitRate = rateFor(svc).rate;
+  const unitRate = isQbo(svc.service_code) ? qboAmount() : rateFor(svc).rate;
   const total = qty * unitRate;
   document.getElementById('estimate-total').textContent = formatMoney(total);
   document.getElementById('estimate-formula').textContent = `(${qty} × ${formatMoney(unitRate)})`;
@@ -659,6 +687,13 @@ async function saveEntry() {
   if (!qty || qty <= 0) return toast('Quantity must be greater than 0', 'error');
   if (!date) return toast('Service date required', 'error');
   if (RATES_STATE === 'loading') return toast('Client rate card still loading — try again in a second', 'error');
+  const qboMode = isQbo(svc.service_code);
+  const qboDesc = document.getElementById('f-qbo-desc').value.trim();
+  if (qboMode) {
+    if (!qboDesc) return toast('Write the invoice line description', 'error');
+    if (!(qboAmount() > 0)) return toast('Type the amount of the QuickBooks invoice', 'error');
+    if (!document.getElementById('f-ref').value.trim()) return toast('Reference must be the QuickBooks invoice # — that is how both systems are crossed', 'error');
+  }
   if (svc.service_code === 'B2B_RETAIL' && !document.getElementById('f-ref').value.trim()) {
     return toast('Retail Distribution needs the ShipStation order # in Reference — that is what removes the order from Pick & Pack on the invoice', 'error');
   }
@@ -667,10 +702,10 @@ async function saveEntry() {
     client_id,
     client_name,
     service_code: svc.service_code,
-    service_name: svc.service_name,
-    quantity: qty,
+    service_name: qboMode ? qboDesc : svc.service_name,
+    quantity: qboMode ? 1 : qty,
     unit: svc.unit,
-    unit_rate: rateFor(svc).rate,
+    unit_rate: qboMode ? qboAmount() : rateFor(svc).rate,
     service_date: date,
     reference_id: document.getElementById('f-ref').value.trim() || null,
     performed_by: document.getElementById('f-by').value.trim() || null,
@@ -724,6 +759,7 @@ function clearForm(keepContext) {
     document.getElementById('f-qty').value = '';
     document.getElementById('f-unit').value = '—';
     document.getElementById('f-notes').value = '';
+    resetQbo();
     updateEstimate();
     return;
   }
@@ -736,7 +772,14 @@ function clearForm(keepContext) {
   document.getElementById('f-by').value = '';
   document.getElementById('f-notes').value = '';
   document.getElementById('f-date').value = todayISO();
+  resetQbo();
   updateEstimate();
+}
+function resetQbo() {
+  document.getElementById('f-qbo-desc').value = '';
+  document.getElementById('f-qbo-amount').value = '';
+  document.getElementById('qbo-box').style.display = 'none';
+  document.getElementById('f-qty').disabled = false;
 }
 
 // ════════════════════════════════════════════════════════════════════

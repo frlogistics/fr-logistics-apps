@@ -1363,6 +1363,29 @@ async function loadBilling() {
     }
   }
 
+  // ── BIL_QBO_INV — consolidated invoice (2026-12-15) ──────────────────────
+  // Charges that were already itemized line by line in a QuickBooks invoice
+  // (case: LuminoLiss wholesale PEAD05, QBO #1249) are logged in the Services
+  // Log as ONE entry: description + amount typed there, Reference = QBO
+  // invoice #. Each entry becomes one invoice line here, closed on Mark as
+  // Invoiced like any other log entry, so it can never be billed twice.
+  {
+    const qe = svcLogEntries['BIL_QBO_INV'];
+    if (qe && Array.isArray(qe.items) && qe.items.length) {
+      const qboLines = qe.items.map((it, i) => ({
+        cat: 'Other', sku: 'BIL_QBO_INV', unit: 'invoice',
+        id:   `qbo_${it.id != null ? it.id : i}`,
+        name: (it.name || 'Consolidated invoice') + (it.ref ? ` · QBO #${it.ref}` : ''),
+        tip:  ['Itemized in QuickBooks' + (it.ref ? ` invoice #${it.ref}` : ''), it.notes].filter(Boolean).join(' · '),
+        qty:  it.qty || 1, rate: it.rate,
+        auto: true, fromServicesLog: true,
+        svcLogCode: 'BIL_QBO_INV', svcLogIds: it.id != null ? [it.id] : [],
+      }));
+      const ci = _lines.findIndex(l => l.id === 'custom');
+      if (ci >= 0) _lines.splice(ci, 0, ...qboLines); else _lines.push(...qboLines);
+    }
+  }
+
   // ── Labels-only (mid-month) scope (2026-11-30) ───────────────────────────
   // Zero every line except the Shipping Label Fee and Returns (labels+pickups).
   // Log-fed lines lose their svcLogIds so the entries stay 'logged' for the
