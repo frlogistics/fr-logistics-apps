@@ -1,0 +1,821 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="theme-color" content="#0c2a3e">
+<title>FR RMA — Inspect returns</title>
+<!--
+  RMA inspection — FR Mobile tile "RMA" (15-dic-2026).
+
+  Standalone page on purpose, like recon.html and receiving-v2.html: it lives
+  beside the FR Mobile modules without touching them, so the handheld modules
+  Joe uses every day cannot break because of it. Same operator session
+  (localStorage frm_op / frm_ok) and same PIN.
+
+  Flow per package:
+    1. Scan the RMA package (it must already be in the Receiving log).
+    2. Photos: package + label, contents + Amazon slip (the slip photo is read
+       automatically, like in Receiving). They upload in the background.
+    3. Scan each product → OK or Not OK.
+         OK + SKU of this client  → scan the bin → +qty in SkuVault (automatic)
+         OK, not stocked here     → scan the client's RMA pallet (marked OK)
+         Not OK                   → reason + photo of the problem → RMA pallet
+         Empty box                → one button, needs a package photo
+    4. Close.
+  Backend: netlify/functions/frm-rma.js (+ slip-extract.js, frm-print.js).
+-->
+<style>
+  :root{
+    --navy:#0c2a3e; --navy-2:#123a54; --teal:#0aa3a3; --teal-d:#087f7f;
+    --red:#e0483d; --amber:#f2a900; --green:#22a06b; --green-d:#1a8657;
+    --ink:#0d1b26; --paper:#f4f6f7; --line:#d5dde2; --muted:#5f7280;
+    --white:#fff; --shadow:0 2px 10px rgba(12,42,62,.10); --tap:56px;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%}
+  body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--paper);color:var(--ink);
+       font-size:17px;line-height:1.35;overscroll-behavior:none;user-select:none}
+  #app{display:flex;flex-direction:column;height:100dvh;max-width:640px;margin:0 auto}
+  header.bar{background:var(--navy);color:#fff;display:flex;align-items:center;gap:10px;padding:10px 12px;min-height:52px;flex:0 0 auto}
+  header.bar .back{width:40px;height:40px;border:0;background:transparent;color:#fff;font-size:26px;border-radius:10px;
+       display:flex;align-items:center;justify-content:center;text-decoration:none}
+  header.bar h1{font-size:18px;margin:0;font-weight:650;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  header.bar .op{font-size:13px;background:rgba(255,255,255,.14);padding:5px 10px;border-radius:20px;max-width:120px;
+       overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #main{flex:1 1 auto;overflow:auto;padding:12px;-webkit-overflow-scrolling:touch}
+  .view{display:none} .view.active{display:block;animation:fade .15s ease}
+  @keyframes fade{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:none}}
+  [hidden]{display:none !important}
+
+  .scanpad{border:2.5px dashed var(--line);border-radius:16px;background:#fff;min-height:112px;display:flex;flex-direction:column;
+       align-items:center;justify-content:center;gap:4px;margin:10px 0 12px;padding:12px;text-align:center}
+  .scanpad .icon{font-size:30px;line-height:1}
+  .scanpad .big{font-size:19px;font-weight:700;color:var(--muted)}
+  .scanpad .code{font-family:ui-monospace,Menlo,monospace;font-size:14px;color:var(--ink);word-break:break-all}
+  .scanpad .hint{font-size:13px;color:var(--muted)}
+  .scanpad.ok{background:#e7f6ef;border-color:var(--green);border-style:solid} .scanpad.ok .big{color:var(--green-d)}
+  .scanpad.dup{background:#fff6e5;border-color:var(--amber);border-style:solid} .scanpad.dup .big{color:#8a5b00}
+  .scanpad.err{background:#fdecea;border-color:var(--red);border-style:solid} .scanpad.err .big{color:var(--red)}
+  .scanpad.ask{background:#e4f5f5;border-color:var(--teal);border-style:solid} .scanpad.ask .big{color:var(--teal-d)}
+  .scanpad.off{opacity:.55}
+
+  .card{background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);padding:12px 14px;margin-bottom:12px}
+  .card h3{margin:0 0 8px;font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.4px}
+  .who{font-size:21px;font-weight:750;color:var(--navy);line-height:1.2}
+  .mono{font-family:ui-monospace,Menlo,monospace;word-break:break-all}
+  .meta{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;font-size:12px;color:var(--muted)}
+  .meta span{background:var(--paper);padding:3px 8px;border-radius:8px}
+  .chip{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.3px;text-transform:uppercase;padding:3px 8px;border-radius:20px;white-space:nowrap}
+  .chip.ok{background:#e7f6ef;color:var(--green-d)} .chip.warn{background:#fff6e5;color:#8a5b00}
+  .chip.err{background:#fdecea;color:var(--red)} .chip.mut{background:#eef2f4;color:var(--muted)} .chip.run{background:#e4f5f5;color:var(--teal-d)}
+  .note{border-left:4px solid var(--amber);background:#fff6e5;padding:8px 10px;border-radius:8px;font-size:13px;margin:0 0 10px}
+  .note.info{border-color:var(--teal);background:#e4f5f5} .note.red{border-color:var(--red);background:#fdecea}
+
+  .slip li{display:flex;gap:8px;align-items:baseline;padding:6px 0;border-top:1px solid var(--line);font-size:14px}
+  .slip li:first-child{border-top:0}
+  .slip ul{list-style:none;margin:0;padding:0}
+  .slip .q{font-weight:750;min-width:28px;color:var(--teal-d)}
+  .slip .t{flex:1;min-width:0}
+  .slip .t small{display:block;color:var(--muted);font-family:ui-monospace,Menlo,monospace;font-size:12px}
+
+  .photos{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .ph{position:relative;width:64px;height:64px;border-radius:10px;overflow:hidden;background:#eef2f4;border:1px solid var(--line)}
+  .ph img{width:100%;height:100%;object-fit:cover;display:block}
+  .ph .st{position:absolute;right:3px;bottom:3px;font-size:12px;background:rgba(255,255,255,.9);border-radius:10px;padding:0 5px;font-weight:700}
+  .ph.err{border:2px solid var(--red)}
+  .camrow{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+
+  .btn{height:var(--tap);border:0;border-radius:14px;font-size:16px;font-weight:650;display:flex;align-items:center;justify-content:center;
+       gap:8px;color:#fff;background:var(--teal);padding:0 12px;width:100%}
+  .btn:active{transform:scale(.98)} .btn:disabled{opacity:.5}
+  .btn.ghost{background:#fff;color:var(--navy);border:1.5px solid var(--line)}
+  .btn.navy{background:var(--navy)} .btn.red{background:var(--red)} .btn.green{background:var(--green)}
+  .btn.sm{height:44px;font-size:14px;border-radius:11px}
+  .row2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .verdict{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:4px 0 12px}
+  .verdict .btn{height:84px;font-size:19px;flex-direction:column;gap:2px}
+  .verdict .btn small{font-size:12px;font-weight:500;opacity:.9}
+  .reasons{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
+  .reasons button{min-height:52px;border:1.5px solid var(--line);background:#fff;color:var(--ink);border-radius:12px;font-size:14px;font-weight:650;padding:6px}
+  .reasons button.on{background:var(--red);border-color:var(--red);color:#fff}
+  .reasons button.hint{border-color:var(--amber);border-width:2.5px}
+  .qty{display:flex;align-items:center;gap:10px;margin:6px 0 4px}
+  .qty button{width:56px;height:52px;border-radius:12px;border:1.5px solid var(--line);background:#fff;font-size:26px;font-weight:700;color:var(--navy)}
+  .qty .n{flex:1;text-align:center;font-size:30px;font-weight:800;color:var(--navy)}
+
+  ul.list{list-style:none;margin:0;padding:0}
+  ul.list li{display:flex;align-items:center;gap:10px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:9px 11px;margin-bottom:8px}
+  ul.list li .main{flex:1;min-width:0}
+  ul.list li .l1{font-size:15px;font-weight:650;word-break:break-all}
+  ul.list li .l2{font-size:12px;color:var(--muted);margin-top:2px}
+  ul.list li .x{border:0;background:#fdecea;color:var(--red);width:38px;height:38px;border-radius:10px;font-size:18px;flex:0 0 auto}
+  ul.list li.tap:active{background:#eef2f4}
+  .empty{color:var(--muted);text-align:center;font-size:14px;padding:10px 0}
+  h2.sec{font-size:13px;color:var(--muted);text-transform:uppercase;letter-spacing:.4px;margin:16px 2px 8px}
+  .manual{display:flex;gap:8px;margin:0 0 12px}
+  .manual input{flex:1;height:48px;border:1.5px solid var(--line);border-radius:10px;padding:0 12px;font-size:16px;font-family:ui-monospace,Menlo,monospace;
+       background:#fff;color:var(--ink);user-select:text}
+  .manual button{height:48px;padding:0 16px;border-radius:10px;border:0;background:var(--navy);color:#fff;font-weight:650}
+  .pallets button{display:flex;justify-content:space-between;align-items:center;width:100%;min-height:52px;margin-bottom:8px;border:1.5px solid var(--line);
+       background:#fff;border-radius:12px;padding:8px 12px;font-size:15px;color:var(--ink)}
+  .pallets button b{font-family:ui-monospace,Menlo,monospace}
+  .bins{font-size:13px;color:var(--muted);margin-top:6px}
+  .bins b{color:var(--navy);font-family:ui-monospace,Menlo,monospace}
+  textarea{width:100%;min-height:64px;border:1.5px solid var(--line);border-radius:10px;padding:8px 10px;font-size:15px;font-family:inherit;user-select:text}
+
+  footer.acts{flex:0 0 auto;display:flex;gap:10px;padding:10px 12px;background:#fff;border-top:1px solid var(--line);
+       padding-bottom:calc(10px + env(safe-area-inset-bottom))}
+  footer.acts .btn{flex:1}
+  #toast{position:fixed;left:50%;bottom:92px;transform:translateX(-50%) translateY(16px);background:var(--navy);color:#fff;padding:11px 18px;border-radius:22px;
+       font-size:14px;opacity:0;transition:.2s;pointer-events:none;z-index:60;max-width:90%;text-align:center}
+  #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+  #capture{position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0}
+  #gate{position:fixed;inset:0;background:var(--navy);display:flex;align-items:center;justify-content:center;padding:20px;z-index:80}
+  #gate .box{background:#fff;border-radius:16px;padding:22px;width:100%;max-width:360px}
+  #gate h2{margin:0 0 6px;color:var(--navy);font-size:20px} #gate p{margin:0 0 14px;color:var(--muted);font-size:14px}
+  #gate input{width:100%;height:50px;border:1px solid var(--line);border-radius:10px;padding:0 12px;font-size:17px;margin-bottom:10px;user-select:text}
+  #gate .err{color:var(--red);font-size:14px;min-height:20px}
+  #viewer{position:fixed;inset:0;background:rgba(12,42,62,.96);z-index:90;display:flex;flex-direction:column;padding:14px;overflow:auto}
+  #viewer img{width:100%;border-radius:12px;margin-bottom:12px}
+  #viewer .close{align-self:flex-end;border:0;background:rgba(255,255,255,.15);color:#fff;width:44px;height:44px;border-radius:10px;font-size:24px}
+</style>
+</head>
+<body>
+<div id="gate">
+  <div class="box">
+    <h2>FR RMA</h2>
+    <p>Inspect returns: OK back to the shelf, not OK to the RMA pallet.</p>
+    <input id="opname" type="text" placeholder="Your name (operator)" autocomplete="off">
+    <input id="pin" type="password" placeholder="PIN" autocomplete="off">
+    <div class="err" id="loginErr"></div>
+    <button class="btn" id="loginBtn">Start</button>
+  </div>
+</div>
+
+<div id="app" hidden>
+  <header class="bar">
+    <a class="back" id="backBtn" href="/fr-mobile.html" aria-label="Back">‹</a>
+    <h1 id="title">RMA</h1>
+    <span class="op" id="opBadge"></span>
+  </header>
+
+  <div id="main">
+    <!-- START -->
+    <section class="view active" id="v-start">
+      <div class="scanpad" id="pad0">
+        <div class="icon" id="pad0i">▣</div>
+        <div class="big" id="pad0b">Scan the RMA package</div>
+        <div class="code" id="pad0c"></div>
+        <div class="hint" id="pad0h">Pull the trigger on the carrier label of a received return.</div>
+      </div>
+      <div class="manual"><input id="m0" placeholder="Type the tracking" autocomplete="off"><button id="m0b">Go</button></div>
+      <div id="svAlert"></div>
+      <h2 class="sec">Open inspections</h2>
+      <ul class="list" id="openList"></ul>
+      <h2 class="sec">Closed today</h2>
+      <ul class="list" id="closedList"></ul>
+    </section>
+
+    <!-- INSPECTION -->
+    <section class="view" id="v-insp">
+      <div class="card" id="pkgCard"></div>
+      <div id="notes"></div>
+      <div class="card">
+        <h3>Package photos <span id="phReq"></span></h3>
+        <div class="photos" id="pkgPhotos"></div>
+        <div class="camrow">
+          <button class="btn ghost sm" id="camPkg">📷 Box + label</button>
+          <button class="btn ghost sm" id="camSlip">📷 Contents + slip</button>
+        </div>
+      </div>
+      <!-- the scan pad stays above the fold on the handheld: it is the status surface -->
+      <div class="scanpad" id="pad1">
+        <div class="icon" id="pad1i">▣</div>
+        <div class="big" id="pad1b">Scan the product</div>
+        <div class="code" id="pad1c"></div>
+        <div class="hint" id="pad1h">UPC, FNSKU (X00…) or SKU of each unit in the box.</div>
+      </div>
+      <div class="manual" id="m1row"><input id="m1" placeholder="No barcode? Type it" autocomplete="off"><button id="m1b">Go</button></div>
+      <h2 class="sec">Units <span id="unitCount"></span></h2>
+      <ul class="list" id="unitList"></ul>
+      <div class="card slip" id="slipCard"></div>
+      <div class="row2" id="inspBtns" style="margin-bottom:12px">
+        <button class="btn ghost sm" id="emptyBtn">⬜ Box is empty</button>
+        <button class="btn ghost sm" id="refreshBtn">↻ Refresh</button>
+      </div>
+    </section>
+
+    <!-- UNIT -->
+    <section class="view" id="v-unit">
+      <div class="card" id="unitCard"></div>
+      <div id="unitWarn"></div>
+      <div class="card" id="qtyCard">
+        <h3>Units of this product</h3>
+        <div class="qty"><button id="qMinus">−</button><div class="n" id="qN">1</div><button id="qPlus">+</button></div>
+        <div style="font-size:12px;color:var(--muted)">Scanning the same product again adds one.</div>
+      </div>
+
+      <div id="stepVerdict">
+        <div class="verdict">
+          <button class="btn green" id="vOk">✅ OK<small>Sellable as new</small></button>
+          <button class="btn red" id="vBad">❌ Not OK<small>To the RMA pallet</small></button>
+        </div>
+      </div>
+
+      <div id="stepReason" hidden>
+        <div class="card">
+          <h3>Why is it not OK?</h3>
+          <div class="reasons" id="reasonGrid"></div>
+          <textarea id="noteBox" placeholder="Short note (required for Other)" hidden></textarea>
+        </div>
+        <div class="card">
+          <h3>Photo of the problem (required)</h3>
+          <div class="photos" id="unitPhotos"></div>
+          <button class="btn ghost sm" id="camUnit" style="margin-top:10px">📷 Take photo</button>
+        </div>
+        <button class="btn red" id="toPallet">Next: scan the RMA pallet</button>
+      </div>
+
+      <div id="stepDest" hidden>
+        <div class="scanpad ask" id="pad2">
+          <div class="icon" id="pad2i">#</div>
+          <div class="big" id="pad2b">Scan the bin</div>
+          <div class="code" id="pad2c"></div>
+          <div class="hint" id="pad2h"></div>
+        </div>
+        <div class="manual"><input id="m2" placeholder="Type bin / pallet code" autocomplete="off"><button id="m2b">Go</button></div>
+        <div class="pallets" id="palletPick"></div>
+      </div>
+    </section>
+  </div>
+
+  <footer class="acts" id="fStart"><a class="btn ghost" href="/fr-mobile.html" style="text-decoration:none">‹ FR Mobile</a><button class="btn ghost" id="homeRefresh">↻ Refresh</button></footer>
+  <footer class="acts" id="fInsp" hidden><button class="btn ghost" id="inspBack">‹ Back</button><button class="btn navy" id="closeBtn">Close inspection</button></footer>
+  <footer class="acts" id="fClosed" hidden><button class="btn ghost" id="closedBack">‹ Back</button><button class="btn ghost" id="reopenBtn">Reopen</button></footer>
+  <footer class="acts" id="fUnit" hidden><button class="btn ghost" id="unitCancel">Cancel this unit</button></footer>
+</div>
+<input id="capture" inputmode="none" autocomplete="off" aria-hidden="true">
+<div id="toast"></div>
+
+<script>
+const API_BASE='https://apps.fr-logistics.net/.netlify/functions';
+const APP_PIN='frlogistics2024';
+const REASONS=[
+  ['product_damaged','Product damaged'], ['packaging_damaged','Packaging damaged'],
+  ['used','Used'], ['opened_complete','Opened · complete'],
+  ['incomplete','Incomplete / missing parts'], ['wrong_item','Wrong item'],
+  ['other','Other'],
+];
+const REASON_LABEL=Object.fromEntries(REASONS.concat([['empty_box','Empty box'],['ok_no_sku','OK · not stocked here']]));
+const RX_PALLET=/FRP-\d{8}-\d{6}-[A-Z0-9]{4}/i;
+const RX_TRACKING=/^(TBA\d{9,15}|1Z[0-9A-Z]{16}|420\d{5,9}9[2-5]\d{20}|9[2-5]\d{20}|96\d{32})$/i;
+
+/* ---------- state ---------- */
+const $=id=>document.getElementById(id);
+const S={operator:null, view:'start', L:null, unit:null, jobs:[], busy:false, slipTimers:[]};
+
+/* ---------- feedback ---------- */
+function buzz(p){ if(navigator.vibrate) navigator.vibrate(p); }
+let AC=null;
+function beep(type){ try{ AC=AC||new (window.AudioContext||window.webkitAudioContext)();
+  const seq=type==='ok'?[[880,0,.09]]:type==='dup'?[[660,0,.07],[660,.12,.07]]:[[200,0,.22]];
+  seq.forEach(([f,t,d])=>{const o=AC.createOscillator(),g=AC.createGain();o.frequency.value=f;o.connect(g);g.connect(AC.destination);
+    const s=AC.currentTime+t;g.gain.setValueAtTime(.001,s);g.gain.exponentialRampToValueAtTime(.25,s+.01);g.gain.exponentialRampToValueAtTime(.001,s+d);o.start(s);o.stop(s+d+.02);});}catch(e){} }
+function feedback(k){ if(k==='ok'){buzz(40);beep('ok');} else if(k==='dup'){buzz([40,60,40]);beep('dup');} else {buzz(200);beep('err');} }
+let toastT=null; function toast(m,ms){ const t=$('toast'); t.textContent=m; t.classList.add('show'); clearTimeout(toastT); toastT=setTimeout(()=>t.classList.remove('show'),ms||2400); }
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const last=(s,n)=>{ s=String(s||''); return s.length>n?'…'+s.slice(-n):s; };
+const sameCode=(a,b)=>{ const n=v=>String(v||'').replace(/\s+/g,'').toUpperCase(); return !!n(a)&&n(a)===n(b); };
+function uid(){ try{ if(crypto.randomUUID) return crypto.randomUUID(); }catch(e){} return Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10); }
+function fmtTime(iso){ if(!iso) return ''; const d=new Date(iso); return d.toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}); }
+function setPad(n,state,big,hint,code){
+  const p=$('pad'+n); p.className='scanpad'+(state?' '+state:'');
+  $('pad'+n+'b').textContent=big; $('pad'+n+'c').textContent=code||''; if(hint!==undefined) $('pad'+n+'h').textContent=hint||'';
+  $('pad'+n+'i').textContent=state==='ok'?'✓':state==='dup'?'!':state==='err'?'✕':state==='ask'?'#':state==='off'?'■':'▣';
+}
+
+/* ---------- API ---------- */
+async function api(method, action, payload){
+  let url=`${API_BASE}/frm-rma`, opts;
+  if(method==='GET'){ url+='?'+new URLSearchParams({action, ...(payload||{})}).toString(); opts={method:'GET'}; }
+  else opts={method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({action, operator:S.operator||'', ...(payload||{})})};
+  const r=await fetch(url,opts);
+  const text=await r.text(); let j={};
+  try{ j=text?JSON.parse(text):{}; }catch(e){ j={error:'BAD_RESPONSE', message:'Server answered: '+text.slice(0,120)}; }
+  if(!r.ok || j.ok===false){ const e=new Error(j.message||j.error||('HTTP '+r.status)); e.code=j.error; e.payload=j; e.status=r.status; throw e; }
+  return j;
+}
+
+/* ---------- capture engine (keyboard wedge, no keyboard on screen) ---------- */
+let capBuf='', capTimer=null;
+function focusCap(){ if(!S.operator) return; const a=document.activeElement;
+  if(a && (a.tagName==='TEXTAREA' || (a.tagName==='INPUT' && a.id!=='capture'))) return;
+  const c=$('capture'); if(a!==c) c.focus({preventScroll:true}); }
+function isFormField(el){ return el && (el.tagName==='SELECT'||el.tagName==='TEXTAREA'||(el.tagName==='INPUT'&&el.id!=='capture')); }
+document.addEventListener('keydown',e=>{
+  if(!S.operator) return;
+  if(isFormField(document.activeElement)) return;
+  if(e.key==='Enter'){ const code=capBuf.trim(); capBuf=''; e.preventDefault(); if(code) onScan(code); return; }
+  if(e.key && e.key.length===1){ capBuf+=e.key; clearTimeout(capTimer); capTimer=setTimeout(()=>{capBuf='';},150); }
+},true);
+document.addEventListener('click',e=>{ if(!isFormField(e.target)) setTimeout(focusCap,0); });
+window.addEventListener('focus',()=>setTimeout(focusCap,50));
+
+function onScan(raw){
+  const code=String(raw).trim();
+  if(S.busy){ toast('One moment — saving…'); feedback('dup'); return; }
+  if(S.view==='start') return openPackage(code);
+  if(S.view==='insp') return inspScan(code);
+  if(S.view==='unit') return unitScan(code);
+}
+
+/* ---------- views ---------- */
+function go(v){
+  S.view=v;
+  document.querySelectorAll('.view').forEach(x=>x.classList.remove('active'));
+  $('v-'+(v==='closed'?'insp':v)).classList.add('active');
+  const closed = v==='insp' && S.L && S.L.inspection && S.L.inspection.status==='closed';
+  $('fStart').hidden = v!=='start';
+  $('fInsp').hidden  = !(v==='insp' && !closed);
+  $('fClosed').hidden= !(v==='insp' && closed);
+  $('fUnit').hidden  = v!=='unit';
+  $('title').textContent = v==='start' ? 'RMA · Inspect returns'
+    : v==='unit' ? 'RMA · Unit' : ('RMA · '+((S.L&&S.L.client&&S.L.client.client_code)||'Package'));
+  $('main').scrollTop=0;
+  try{ if(v==='start') sessionStorage.removeItem('rma_current'); else if(S.L&&S.L.shipment) sessionStorage.setItem('rma_current', S.L.shipment.tracking); }catch(e){}
+  setTimeout(focusCap,30);
+}
+
+/* ---------- START ---------- */
+async function loadHome(){
+  try{
+    const j=await api('GET','home');
+    renderList('openList', j.open, r=>`<li class="tap" data-t="${esc(r.tracking)}"><div class="main">
+        <div class="l1">${esc(r.client_code||r.client||'—')} · <span class="mono">${esc(last(r.tracking,12))}</span></div>
+        <div class="l2">${r.lines} unit line${r.lines==1?'':'s'} · ${r.package_photos} photo${r.package_photos==1?'':'s'} · ${esc(r.opened_by||'')} ${fmtTime(r.opened_at)}</div></div><span class="chip run">Open</span></li>`,
+      'No open inspections.');
+    renderList('closedList', j.closed_today, r=>`<li class="tap" data-t="${esc(r.tracking)}"><div class="main">
+        <div class="l1">${esc(r.client_code||r.client||'—')} · <span class="mono">${esc(last(r.tracking,12))}</span></div>
+        <div class="l2">${r.units_restocked} back in stock · ${r.units_rma} RMA · ${r.units_ok_no_sku} OK to pallet${r.empty_box_lines?' · empty box':''}</div></div>${r.sv_failed?'<span class="chip err">SkuVault ✕</span>':'<span class="chip ok">Closed</span>'}</li>`,
+      'Nothing closed today yet.');
+    document.querySelectorAll('#openList li,#closedList li').forEach(li=>li.onclick=()=>openPackage(li.dataset.t));
+    const att=j.sv_attention||[];
+    const retryable=att.filter(a=>a.sv_status!=='sending'), unknown=att.filter(a=>a.sv_status==='sending');
+    let h='';
+    if(retryable.length) h+=`<div class="note red"><b>${retryable.length} unit${retryable.length>1?'s are':' is'} back on the shelf but not in SkuVault yet.</b><br>${esc((retryable[0].sv_error||'').slice(0,140))}<div style="margin-top:8px"><button class="btn sm" id="retryAll">Retry SkuVault now</button></div></div>`;
+    if(unknown.length) h+=`<div class="note">${unknown.length} unit${unknown.length>1?'s':''} got no answer from SkuVault. Check the item history in SkuVault before doing anything (office).</div>`;
+    if(j.config && j.config.sv_push_enabled===false) h+=`<div class="note">SkuVault push is <b>switched off</b>: OK units are saved and wait to be sent.</div>`;
+    $('svAlert').innerHTML=h;
+    if($('retryAll')) $('retryAll').onclick=retryAll;
+  }catch(e){ $('openList').innerHTML=`<li><div class="main"><div class="l2">Could not load: ${esc(e.message)}</div></div></li>`; }
+}
+function renderList(id, rows, tpl, emptyText){ $(id).innerHTML=(rows&&rows.length)?rows.map(tpl).join(''):`<div class="empty">${emptyText}</div>`; }
+
+async function retryAll(){
+  try{ const j=await api('POST','retry_push',{all:true});
+    const ok=j.results.filter(r=>r.status==='ok').length, bad=j.results.filter(r=>r.status==='failed').length;
+    toast(`SkuVault: ${ok} sent${bad?` · ${bad} still failing`:''}`); feedback(bad?'err':'ok');
+  }catch(e){ toast(e.message); feedback('err'); }
+  loadHome(); if(S.L&&S.view==='insp') refresh();
+}
+
+/* ---------- open a package ---------- */
+async function openPackage(code){
+  if(RX_PALLET.test(code)){ setPad(0,'err','That is a pallet label','Scan the carrier label of the return.',code); feedback('err'); return; }
+  setPad(0,'ask','Opening…','',code);
+  S.busy=true;
+  try{
+    const j=await api('POST','open',{tracking:code});
+    S.L=j; S.jobs=[]; S.unit=null; clearSlipTimers();
+    feedback('ok'); setPad(0,'','Scan the RMA package','Pull the trigger on the carrier label of a received return.','');
+    renderInsp(); go('insp');
+    if(!j.existing && j.shipment && !(j.shipment.photo_urls||[]).length) toast('Start with a photo of the box and its label',2600);
+  }catch(e){
+    feedback('err');
+    if(e.code==='NOT_RECEIVED') setPad(0,'err','Not in the Receiving log','Receive it first: FR Mobile → Receiving, type RMA (Returns). Then scan it here.',code);
+    else setPad(0,'err','Could not open',e.message,code);
+  }finally{ S.busy=false; }
+}
+
+async function refresh(){
+  if(!S.L||!S.L.shipment) return;
+  try{ const j=await api('GET','lookup',{tracking:S.L.shipment.tracking}); if(j.found){ S.L=j; renderInsp(); } }
+  catch(e){ toast('Refresh failed: '+e.message); }
+}
+
+/* ---------- INSPECTION ---------- */
+function insp(){ return S.L && S.L.inspection; }
+function items(){ return (insp() && insp().items) || []; }
+function noInventoryService(){ return S.L && S.L.client && S.L.client.receiving_mode==='receipt_only'; }
+
+function renderInsp(){
+  const L=S.L, sh=L.shipment||{}, cl=L.client||{}, I=insp()||{};
+  const closed=I.status==='closed';
+  const clean=normTrk(sh.tracking);
+  $('pkgCard').innerHTML=`<div class="who">${esc(cl.company||sh.client||'—')}</div>
+    <div class="mono" style="font-size:15px;margin-top:2px">${esc(clean||sh.tracking||'')}</div>
+    ${clean&&clean!==String(sh.tracking||'').toUpperCase()?`<div class="mono" style="font-size:11px;color:var(--muted)">stored as ${esc(sh.tracking)}</div>`:''}
+    <div class="meta"><span>${esc(sh.type||'')}</span><span>Received ${fmtTime(sh.received_at)}</span>${I.ra_number||(L.slip&&L.slip.ra_number)?`<span>RA ${esc(I.ra_number||L.slip.ra_number)}</span>`:''}${closed?`<span>Closed by ${esc(I.closed_by||'?')} ${fmtTime(I.closed_at)}</span>`:''}</div>`;
+  let n='';
+  if(!sh.is_rma_type) n+=`<div class="note">Received as <b>${esc(sh.type||'?')}</b>, not RMA. You can still inspect it.</div>`;
+  if(noInventoryService()) n+=`<div class="note info">This client has no inventory with us: OK units go to the RMA pallet marked OK.</div>`;
+  if(L.on_pallet && !items().some(i=>i.destination==='pallet'))
+    n+=`<div class="note">This package is already on pallet <b class="mono">${esc(L.on_pallet.pallet_id)}</b> (scanned in Pallets before inspection). If its units go back to stock, take it off that pallet.</div>`;
+  if((L.matches||1)>1) n+=`<div class="note">This tracking was received ${L.matches} times. Showing the latest.</div>`;
+  $('notes').innerHTML=n;
+  renderPkgPhotos(); renderSlip(); renderUnits();
+  const pend=S.jobs.some(j=>j.state==='uploading');
+  $('closeBtn').disabled=false; $('closeBtn').textContent=pend?'Close (photos uploading…)':'Close inspection';
+  if(closed){ setPad(1,'off','Inspection closed','Reopen it to add or change units.',''); $('m1row').hidden=true; $('inspBtns').hidden=true; $('camPkg').disabled=true; $('camSlip').disabled=true; }
+  else{ setPad(1,'','Scan the product','UPC, FNSKU (X00…) or SKU of each unit in the box.',''); $('m1row').hidden=false; $('inspBtns').hidden=false; $('camPkg').disabled=false; $('camSlip').disabled=false; }
+  // Callers decide the view (go); this only paints. Footers follow the status.
+  if(S.view==='insp'){ $('fInsp').hidden=closed; $('fClosed').hidden=!closed; }
+}
+
+function renderPkgPhotos(){
+  const I=insp()||{}, cfg=(S.L&&S.L.config)||{};
+  const saved=(I.photo_urls||[]);
+  const jobs=S.jobs.filter(j=>j.kind!=='item' && j.state!=='done');
+  const min=Number(cfg.min_package_photos||0);
+  $('phReq').innerHTML = saved.length>=min ? `<span class="chip ok">${saved.length} saved</span>` : `<span class="chip warn">${min-saved.length} required</span>`;
+  $('pkgPhotos').innerHTML = saved.map((u,i)=>`<div class="ph" data-i="${i}"><img src="${esc(u)}" alt=""><span class="st">✓</span></div>`).join('')
+    + jobs.map(j=>`<div class="ph${j.state==='error'?' err':''}" data-job="${j.id}"><img src="${j.thumb}" alt=""><span class="st">${j.state==='error'?'↻':'…'}</span></div>`).join('')
+    + (!saved.length&&!jobs.length?'<span style="font-size:13px;color:var(--muted)">No photos yet.</span>':'');
+  $('pkgPhotos').querySelectorAll('[data-i]').forEach(el=>el.onclick=()=>viewPhotos(saved, +el.dataset.i));
+  $('pkgPhotos').querySelectorAll('[data-job]').forEach(el=>el.onclick=()=>{ const j=S.jobs.find(x=>x.id===el.dataset.job); if(j&&j.state==='error') startUpload(j); });
+}
+
+function slipItems(){ return (S.L && S.L.slip && S.L.slip.items) || []; }
+function renderSlip(){
+  const L=S.L, slip=L.slip;
+  if(slip && slipItems().length){
+    const low=slip.status!=='ok';
+    $('slipCard').innerHTML=`<h3>Amazon slip says ${low?'<span class="chip warn">hard to read — check it</span>':''}</h3><ul>`+
+      slipItems().map(it=>{ const code=it.fnsku||it.upc||it.lpn||it.asin||''; return `<li><span class="q">${esc(it.qty||1)}×</span><span class="t">${esc(it.title||'—')}<small>${esc(code)}${it.sku?' → '+esc(it.sku):' · not in this client\'s inventory'}</small></span></li>`; }).join('')+'</ul>';
+  }else if(S.slipReading){
+    $('slipCard').innerHTML='<h3>Amazon slip</h3><div style="font-size:14px;color:var(--teal-d)">Reading the slip photo…</div>';
+  }else{
+    $('slipCard').innerHTML=`<h3>Amazon slip</h3><div style="font-size:14px;color:var(--muted)">${L.slip_status==='no_slip'?'The last photo had no slip in it.':'No slip read yet.'} Take “Contents + slip” with the paper flat and complete.</div>`;
+  }
+}
+
+function svChip(it){
+  if(it.destination!=='inventory') return '';
+  return it.sv_status==='ok'?'<span class="chip ok">SkuVault ✓</span>'
+    : it.sv_status==='failed'?'<span class="chip err" data-retry="1">SkuVault ✕ retry</span>'
+    : it.sv_status==='pending'?'<span class="chip warn">SkuVault waiting</span>'
+    : it.sv_status==='sending'?'<span class="chip warn">SkuVault ?</span>':'';
+}
+function renderUnits(){
+  const list=items(), I=insp()||{};
+  $('unitCount').textContent=list.length?`(${list.reduce((a,i)=>a+i.qty,0)})`:'';
+  if(!list.length){ $('unitList').innerHTML='<div class="empty">No units yet. Scan the first product.</div>'; return; }
+  $('unitList').innerHTML=list.map(it=>{
+    const name=esc(it.sku||it.code_scanned||it.title||'item');
+    let l1, l2;
+    if(it.destination==='inventory'){ l1=`✅ ${name} ×${it.qty}`; l2=`Back in <b class="mono">${esc(it.location_code)}</b>`; }
+    else if(it.reason==='empty_box'){ l1='⬜ Empty box'; l2='Nothing inside — photos are the evidence'; }
+    else if(it.reason==='ok_no_sku'){ l1=`✅ ${name} ×${it.qty}`; l2=`OK, not stocked here → pallet ${esc(last(it.pallet_id,4))}`; }
+    else { l1=`❌ ${name} ×${it.qty}`; l2=`${esc(REASON_LABEL[it.reason]||it.reason)}${it.note?' · '+esc(it.note):''} → pallet ${esc(last(it.pallet_id,4))}${(it.photo_urls||[]).length?' · 📷':''}`; }
+    const canVoid = I.status==='open' && !['ok','sending'].includes(it.sv_status);
+    return `<li data-id="${it.id}"><div class="main"><div class="l1">${l1}</div><div class="l2">${l2} ${svChip(it)}</div></div>${canVoid?'<button class="x" title="Remove">×</button>':''}</li>`;
+  }).join('');
+  $('unitList').querySelectorAll('li').forEach(li=>{
+    const it=list.find(x=>x.id===li.dataset.id);
+    const x=li.querySelector('.x'); if(x) x.onclick=(e)=>{ e.stopPropagation(); voidUnit(it); };
+    const r=li.querySelector('[data-retry]'); if(r) r.onclick=(e)=>{ e.stopPropagation(); retryOne(it); };
+    if((it.photo_urls||[]).length) li.querySelector('.main').onclick=()=>viewPhotos(it.photo_urls,0);
+  });
+}
+
+function inspScan(code){
+  const I=insp();
+  if(!I || I.status!=='open'){ toast('This inspection is closed — Reopen it first'); feedback('err'); return; }
+  if(RX_PALLET.test(code)){ setPad(1,'err','That is a pallet label','Scan the product first, then the pallet.',code); feedback('err'); return; }
+  if(RX_TRACKING.test(code.replace(/[\s()\u001d-]/g,''))){
+    const same = normTrk(code)===normTrk(S.L.shipment.tracking);
+    if(same){ setPad(1,'dup','That is this package\'s label','Scan the product inside the box.',code); feedback('dup'); return; }
+    if(confirm('That is another package. Switch to it? (this one stays open)')) { go('start'); openPackage(code); }
+    return;
+  }
+  startUnit(code);
+}
+function normTrk(t){ t=String(t||'').replace(/[\s()\u001d\u001e-]/g,'').toUpperCase(); const m=t.match(/^420(?:\d{5}|\d{9})(9[2-5]\d{20})$/); if(m) return m[1]; if(/^96\d{32}$/.test(t)) return t.slice(-12); return t; }
+
+/* ---------- photos ---------- */
+function compressImage(file, maxDim, quality){
+  return new Promise((resolve,reject)=>{
+    const img=new Image(); const url=URL.createObjectURL(file);
+    img.onload=()=>{ let w=img.naturalWidth,h=img.naturalHeight;
+      if(Math.max(w,h)>maxDim){ const s=maxDim/Math.max(w,h); w=Math.round(w*s); h=Math.round(h*s); }
+      const c=document.createElement('canvas'); c.width=w; c.height=h; c.getContext('2d').drawImage(img,0,0,w,h);
+      URL.revokeObjectURL(url); resolve(c.toDataURL('image/jpeg',quality)); };
+    img.onerror=()=>{ URL.revokeObjectURL(url); reject(new Error('Could not read the photo')); };
+    img.src=url;
+  });
+}
+function pickPhoto(){
+  return new Promise(resolve=>{
+    const inp=document.createElement('input'); inp.type='file'; inp.accept='image/*'; inp.capture='environment'; inp.style.display='none';
+    document.body.appendChild(inp);
+    inp.onchange=()=>{ const f=inp.files&&inp.files[0]; inp.remove(); resolve(f||null); };
+    inp.click();
+  });
+}
+// Background upload: the screen never waits for a photo.
+async function takePhoto(kind){
+  const I=insp(); if(!I||I.status!=='open') return null;
+  const file=await pickPhoto(); setTimeout(focusCap,50);
+  if(!file) return null;
+  let dataUrl;
+  try{ dataUrl=await compressImage(file,1600,0.72); }catch(e){ toast(e.message); feedback('err'); return null; }
+  const job={id:uid(), kind, dataUrl, thumb:dataUrl, state:'uploading', url:null, inspId:I.id};
+  S.jobs.push(job); startUpload(job);
+  if(kind!=='item') renderPkgPhotos();
+  return job;
+}
+function startUpload(job){
+  job.state='uploading';
+  job.promise=(async()=>{
+    try{
+      const j=await api('POST','photo',{inspection_id:job.inspId, kind:job.kind, data_url:job.dataUrl});
+      job.state='done'; job.url=j.url;
+      if(job.kind!=='item' && insp() && insp().id===job.inspId){ insp().photo_urls=j.inspection_photo_urls||insp().photo_urls; }
+      if(job.kind==='slip') askSlipExtract(j.url);
+      feedback('ok');
+    }catch(e){ job.state='error'; job.error=e.message; toast('Photo not saved — tap it to retry'); feedback('err'); }
+    if(S.view==='insp'){ renderPkgPhotos(); $('closeBtn').textContent='Close inspection'; }
+    if(S.view==='unit') renderUnitPhoto();
+    return job;
+  })();
+  return job.promise;
+}
+// Same reading as Receiving: fire and forget, then look again a little later.
+function askSlipExtract(photoUrl){
+  if(!S.L||!S.L.shipment) return;
+  if(S.L.slip && S.L.slip.status==='ok' && slipItems().length) return;
+  const tracking=S.L.shipment.tracking, inspId=insp().id;
+  try{ fetch(`${API_BASE}/slip-extract`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({tracking, photo_url:photoUrl})}).catch(()=>{}); }catch(e){}
+  S.slipReading=true; if(S.view==='insp') renderSlip();
+  clearSlipTimers();
+  [9000,20000].forEach((ms,i)=>S.slipTimers.push(setTimeout(async()=>{
+    if(!insp()||insp().id!==inspId) return;
+    try{ const j=await api('GET','lookup',{tracking}); if(j.found&&insp()&&insp().id===inspId){
+      const had=slipItems().length; S.L.slip=j.slip; S.L.slip_status=j.slip_status;
+      if(slipItems().length||i===1){ S.slipReading=false; }
+      if(slipItems().length && !had) toast('Slip read ✓');
+      if(S.view==='insp') renderSlip(); } }catch(e){}
+  },ms)));
+}
+function clearSlipTimers(){ S.slipTimers.forEach(clearTimeout); S.slipTimers=[]; S.slipReading=false; }
+function viewPhotos(urls, start){
+  const ov=document.createElement('div'); ov.id='viewer';
+  ov.innerHTML='<button class="close">×</button>'+urls.slice(start).concat(urls.slice(0,start)).map(u=>`<img src="${esc(u)}" alt="">`).join('');
+  document.body.appendChild(ov); ov.querySelector('.close').onclick=()=>{ ov.remove(); focusCap(); };
+}
+
+/* ---------- UNIT ---------- */
+async function startUnit(code){
+  setPad(1,'ask','Looking up…','',code);
+  S.busy=true;
+  let r=null;
+  try{ r=await api('GET','resolve_sku',{code, client_id:(S.L.client&&S.L.client.id)||''}); }
+  catch(e){ setPad(1,'err','Lookup failed',e.message,code); feedback('err'); S.busy=false; return; }
+  S.busy=false;
+  const exp=slipItems();
+  const match=exp.find(it=>[it.fnsku,it.upc,it.lpn,it.asin,it.sku].some(c=>c&&sameCode(c,code)) || (r.sku&&it.sku&&it.sku===r.sku));
+  S.unit={ line_uid:uid(), code, sku:r.sku||null, source:r.source||'none', owner_ok:r.owner_ok, owner:r.owner, locations:r.locations||[],
+    suggestions:r.suggestions||[], title:match?match.title:null, matches_slip: exp.length? !!match : null,
+    qty:1, verdict:null, reason:null, note:'', photo:null, step:'verdict' };
+  feedback(r.sku?'ok':'dup');
+  setPad(1,'','Scan the product','UPC, FNSKU (X00…) or SKU of each unit in the box.','');
+  renderUnit(); go('unit');
+}
+function canStock(){ const u=S.unit; return !!(u && u.sku && !noInventoryService() && u.owner_ok!==false); }
+
+function renderUnit(){
+  const u=S.unit; if(!u) return;
+  const src={map:'MAP',scanned_sku:'SKU',memory:'REMEMBERED',none:'NOT FOUND'}[u.source]||u.source;
+  $('unitCard').innerHTML=`<div class="who mono" style="font-size:19px">${esc(u.sku||u.code)}</div>
+    ${u.sku&&!sameCode(u.sku,u.code)?`<div class="mono" style="font-size:13px;color:var(--muted)">scanned ${esc(u.code)}</div>`:''}
+    ${u.title?`<div style="font-size:14px;margin-top:4px">${esc(u.title)}</div>`:''}
+    <div class="meta"><span class="chip ${u.sku?'ok':'warn'}">${esc(src)}</span>${u.matches_slip===true?'<span class="chip ok">On the slip</span>':u.matches_slip===false?'<span class="chip err">Not on the slip</span>':''}</div>
+    ${u.sku&&u.locations.length?`<div class="bins">Already in: ${u.locations.map(l=>`<b>${esc(l.location_code)}</b> (${l.quantity})`).join(' · ')}</div>`:''}`;
+  let w='';
+  if(!u.sku) w+=`<div class="note">This code is not in ${esc((S.L.client&&S.L.client.company)||'the client')}'s inventory. If it is OK it goes to the RMA pallet marked OK.${u.suggestions.length?'<br>Similar SKUs: '+u.suggestions.map(esc).join(', '):''}</div>`;
+  if(u.owner_ok===false) w+=`<div class="note red">This SKU belongs to <b>${esc(u.owner&&u.owner.client||'another client')}</b>. Do not stock it here — set it aside and tell the office.</div>`;
+  if(u.matches_slip===false) w+=`<div class="note red">Amazon's slip does not list this product. Wrong item?</div>`;
+  $('unitWarn').innerHTML=w;
+  $('qN').textContent=u.qty;
+  $('stepVerdict').hidden=u.step!=='verdict';
+  $('stepReason').hidden=u.step!=='reason';
+  $('stepDest').hidden=u.step!=='dest';
+  $('qtyCard').hidden=u.step==='dest';
+  $('vOk').innerHTML = canStock() ? '✅ OK<small>Back to the shelf</small>' : '✅ OK<small>Pallet, marked OK</small>';
+  if(u.step==='reason') renderReasons();
+  if(u.step==='dest') renderDest();
+}
+function renderReasons(){
+  const u=S.unit;
+  $('reasonGrid').innerHTML=REASONS.map(([k,l])=>`<button data-r="${k}" class="${u.reason===k?'on':''}${!u.reason&&k==='wrong_item'&&u.matches_slip===false?' hint':''}">${esc(l)}</button>`).join('');
+  $('reasonGrid').querySelectorAll('button').forEach(b=>b.onclick=()=>{ u.reason=b.dataset.r; $('noteBox').hidden=u.reason!=='other'; renderReasons(); if(u.reason==='other') $('noteBox').focus(); });
+  $('noteBox').hidden=u.reason!=='other'; $('noteBox').value=u.note||'';
+  renderUnitPhoto();
+}
+function renderUnitPhoto(){
+  const u=S.unit; if(!u||u.step!=='reason') return;
+  const j=u.photo;
+  $('unitPhotos').innerHTML = j ? `<div class="ph${j.state==='error'?' err':''}"><img src="${j.thumb}" alt=""><span class="st">${j.state==='done'?'✓':j.state==='error'?'↻':'…'}</span></div>
+     <span style="font-size:13px;color:${j.state==='error'?'var(--red)':'var(--muted)'}">${j.state==='done'?'Saved':j.state==='error'?'Not saved — tap to retry':'Uploading…'}</span>` : '<span style="font-size:13px;color:var(--muted)">No photo yet.</span>';
+  const ph=$('unitPhotos').querySelector('.ph'); if(ph&&j&&j.state==='error') ph.onclick=()=>startUpload(j);
+  $('camUnit').textContent=j?'📷 Retake photo':'📷 Take photo';
+}
+function renderDest(){
+  const u=S.unit;
+  const toBin = u.verdict==='ok' && canStock();
+  if(toBin){
+    setPad(2,'ask','Scan the bin','Where you are putting it. It goes into SkuVault right away.','');
+    $('palletPick').innerHTML='';
+    return;
+  }
+  setPad(2,'ask','Scan the RMA pallet', u.verdict==='ok'?'OK unit, not stocked here — it rides on the pallet marked OK.':'Scan the label of '+((S.L.client&&S.L.client.client_code)||'this client')+'\'s open RMA pallet.','');
+  const ps=S.L.pallets||[];
+  $('palletPick').innerHTML=`<h2 class="sec">Open pallets for ${esc((S.L.client&&S.L.client.company)||'this client')}</h2>`+
+    (ps.length?ps.map(p=>`<button data-p="${esc(p.pallet_id)}"><span><b>${esc(p.pallet_id)}</b><br><small style="color:var(--muted)">${esc(p.client||'')}</small></span><span class="chip mut">${p.count} pkg${p.count==1?'':'s'}</span></button>`).join('')
+      :'<div class="note">No open RMA pallet for this client.</div>')+
+    `<button id="newPallet" style="justify-content:center;font-weight:650;color:var(--teal-d)">+ Open a new RMA pallet</button>`;
+  $('palletPick').querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{ if(confirm(`Put it on pallet ${b.dataset.p}?\n(Scanning the pallet label is safer.)`)) saveUnit({pallet_id:b.dataset.p}); });
+  $('newPallet').onclick=newPallet;
+}
+
+function unitScan(code){
+  const u=S.unit; if(!u) return;
+  if(u.step==='dest'){
+    const pal=(code.toUpperCase().match(RX_PALLET)||[])[0];
+    if(u.verdict==='ok' && canStock()){
+      if(pal){ setPad(2,'err','This unit is OK','OK units go back to a bin, not on the pallet.',code); feedback('err'); return; }
+      return saveUnit({location_code:code});
+    }
+    if(!pal){ setPad(2,'err','That is not a pallet label','Scan the FRP-… label on the RMA pallet.',code); feedback('err'); return; }
+    return saveUnit({pallet_id:pal});
+  }
+  // before the destination: the same product again = one more unit
+  if(sameCode(code,u.code) || (u.sku&&sameCode(code,u.sku))){ u.qty=Math.min(999,u.qty+1); $('qN').textContent=u.qty; feedback('ok'); toast(`${u.qty} units`); return; }
+  toast('Finish this unit first (or Cancel)'); feedback('dup');
+}
+
+async function saveUnit(dest){
+  const u=S.unit; if(!u||S.busy) return;
+  S.busy=true;
+  setPad(2,'ask','Saving…','',dest.location_code||dest.pallet_id||'');
+  try{
+    let photoUrls=[];
+    if(u.photo){
+      if(u.photo.state==='uploading'){ setPad(2,'ask','Uploading the photo…','',''); await u.photo.promise; }
+      if(u.photo.state!=='done'){ throw Object.assign(new Error('The photo was not saved. Go back, tap it to retry.'),{code:'PHOTO'}); }
+      photoUrls=[u.photo.url];
+    }
+    const body={ inspection_id:insp().id, line_uid:u.line_uid, code_scanned:u.code, sku:u.sku, sku_source:u.source, title:u.title,
+      qty:u.qty, verdict:u.verdict, reason:u.verdict==='rma'?u.reason:(canStock()?null:'ok_no_sku'), note:u.note||null,
+      photo_urls:photoUrls, matches_slip:u.matches_slip, ...dest };
+    const j=await api('POST','add_item',body);
+    const it=j.item;
+    insp().items=items().filter(x=>x.id!==it.id).concat([it]);
+    if(j.pallet && j.pallet.ok){ const p=(S.L.pallets||[]).find(p=>p.pallet_id===it.pallet_id); if(p) p.count=j.pallet.count; }
+    S.unit=null;
+    if(it.destination==='inventory'){
+      const sv=j.sv||{};
+      if(sv.status==='ok'){ feedback('ok'); toast(`Back in ${it.location_code} · SkuVault +${it.qty} ✓`); }
+      else if(sv.status==='pending'){ feedback('ok'); toast(`Back in ${it.location_code} · SkuVault waiting (push is off)`,3200); }
+      else { feedback('err'); toast(`Saved in ${it.location_code}, but SkuVault said: ${(sv.error||'error').slice(0,80)}`,4500); }
+    }else{ feedback('ok'); toast(`On pallet ${last(it.pallet_id,4)} ✓`); }
+    renderInsp(); go('insp');
+  }catch(e){
+    feedback('err');
+    setPad(2,'err', e.code==='PALLET_OTHER_CLIENT'?'Wrong client\'s pallet': e.code==='PACKAGE_ON_OTHER_PALLET'?'Package is on another pallet':'Not saved', e.message, dest.location_code||dest.pallet_id||'');
+  }finally{ S.busy=false; }
+}
+
+async function newPallet(){
+  if(!confirm(`Open a NEW RMA pallet for ${(S.L.client&&S.L.client.company)||'this client'}?`)) return;
+  try{
+    const j=await api('POST','create_pallet',{inspection_id:insp().id});
+    S.L.pallets=[j.pallet].concat(S.L.pallets||[]);
+    renderDest(); feedback('ok');
+    try{ await fetch(`${API_BASE}/frm-print`,{method:'POST',headers:{'Content-Type':'application/json'},
+           body:JSON.stringify({action:'queue_print',kind:'pallet_label',code:j.pallet.pallet_id,actor:S.operator||'',copies:1})});
+         toast(`Pallet ${j.pallet.pallet_id} opened · label sent to the printer`,3500); }
+    catch(e){ toast(`Pallet ${j.pallet.pallet_id} opened (print its label from Pallets)`,3500); }
+  }catch(e){ toast(e.message); feedback('err'); }
+}
+
+async function voidUnit(it){
+  if(!confirm('Remove this unit from the inspection?')) return;
+  try{ const j=await api('POST','void_item',{item_id:it.id}); feedback('ok');
+    toast(j.pallet_cleanup==='manual'?`Removed. Pallet ${last(it.pallet_id,4)} is no longer open — fix its list in Pallets.`:'Removed', j.pallet_cleanup==='manual'?5000:2400);
+    await refresh(); }
+  catch(e){ toast(e.message,4500); feedback('err'); }
+}
+async function retryOne(it){
+  try{ const j=await api('POST','retry_push',{item_id:it.id}); const r=(j.results||[])[0]||{};
+    toast(r.status==='ok'?'SkuVault ✓':'SkuVault: '+(r.error||r.status||'skipped')); feedback(r.status==='ok'?'ok':'err'); await refresh(); }
+  catch(e){ toast(e.message); feedback('err'); }
+}
+
+async function markEmpty(){
+  const I=insp(); if(!I||I.status!=='open') return;
+  const hasPhoto=(I.photo_urls||[]).length || S.jobs.some(j=>j.kind!=='item' && j.state!=='error');
+  if(!hasPhoto){ toast('First take a photo of the empty box'); await takePhoto('package'); return; }
+  if(!confirm('Mark this box as EMPTY?')) return;
+  const pend=S.jobs.filter(j=>j.kind!=='item'&&j.state==='uploading').map(j=>j.promise);
+  if(pend.length){ toast('Waiting for the photo…'); await Promise.all(pend); }
+  const first=slipItems()[0]||{};
+  try{
+    const j=await api('POST','add_item',{inspection_id:I.id, line_uid:uid(), verdict:'rma', reason:'empty_box',
+      qty:slipItems().reduce((a,it)=>a+(Number(it.qty)||0),0)||1, code_scanned:first.fnsku||first.upc||first.lpn||first.asin||null,
+      sku:first.sku||null, title:first.title||null, matches_slip:null});
+    insp().items=items().concat([j.item]); feedback('ok'); toast('Recorded: empty box'); renderInsp();
+  }catch(e){ toast(e.message,4000); feedback('err'); }
+}
+
+async function closeInsp(){
+  const I=insp(); if(!I) return;
+  const pend=S.jobs.filter(j=>j.state==='uploading').map(j=>j.promise);
+  if(pend.length){ toast('Finishing photo uploads…'); await Promise.all(pend); }
+  if(S.jobs.some(j=>j.kind!=='item'&&j.state==='error')){ toast('A photo was not saved — tap it to retry first',3500); feedback('err'); return; }
+  try{
+    const j=await api('POST','close',{inspection_id:I.id});
+    const s=j.summary||{}; feedback('ok');
+    toast(j.already?'Already closed':`Closed · ${s.units_restocked||0} back in stock · ${s.units_rma||0} RMA · ${s.units_ok_no_sku||0} OK to pallet`,3800);
+    S.L=null; S.unit=null; S.jobs=[]; clearSlipTimers(); go('start'); loadHome();
+  }catch(e){
+    feedback('err'); toast(e.message,4000);
+    if(e.code==='PHOTOS_REQUIRED') $('pkgPhotos').scrollIntoView({behavior:'smooth',block:'center'});
+  }
+}
+async function reopenInsp(){
+  if(!confirm('Reopen this inspection to add or change units?')) return;
+  try{ const j=await api('POST','reopen',{inspection_id:insp().id}); S.L=j; renderInsp(); go('insp'); feedback('ok'); }
+  catch(e){ toast(e.message); feedback('err'); }
+}
+async function leaveInsp(){
+  const I=insp();
+  if(I && I.status==='open' && !items().length && !(I.photo_urls||[]).length && !S.jobs.length){
+    if(confirm('Nothing recorded for this package. Discard the inspection?')){
+      try{ await api('POST','void_inspection',{inspection_id:I.id}); }catch(e){}
+    }
+  }
+  S.L=null; S.unit=null; S.jobs=[]; clearSlipTimers(); go('start'); loadHome();
+}
+
+/* ---------- gate ---------- */
+function doLogin(){ const op=$('opname').value.trim(), pin=$('pin').value;
+  if(!op){ $('loginErr').textContent='Enter your name'; return; }
+  if(pin!==APP_PIN){ $('loginErr').textContent='Wrong PIN'; $('pin').value=''; return; }
+  S.operator=op; try{ localStorage.setItem('frm_op',op); localStorage.setItem('frm_ok','1'); }catch(e){} enterApp(); }
+function enterApp(){
+  // Read the package we were on BEFORE go('start'), which clears it.
+  let cur=null; try{ cur=sessionStorage.getItem('rma_current'); }catch(e){}
+  $('gate').style.display='none'; $('app').hidden=false; $('opBadge').textContent=S.operator;
+  go('start'); loadHome();
+  if(cur) openPackage(cur);
+}
+
+/* ---------- wiring ---------- */
+$('loginBtn').onclick=doLogin; $('pin').addEventListener('keydown',e=>{ if(e.key==='Enter') doLogin(); });
+function manual(inputId, btnId, fn){ $(btnId).onclick=()=>{ const v=$(inputId).value.trim(); if(v){ $(inputId).value=''; $(inputId).blur(); fn(v); } };
+  $(inputId).addEventListener('keydown',e=>{ if(e.key==='Enter'){ e.preventDefault(); $(btnId).click(); } }); }
+manual('m0','m0b',v=>openPackage(v));
+manual('m1','m1b',v=>inspScan(v));
+manual('m2','m2b',v=>unitScan(v));
+$('homeRefresh').onclick=loadHome;
+$('camPkg').onclick=()=>takePhoto('package');
+$('camSlip').onclick=()=>takePhoto('slip');
+$('emptyBtn').onclick=markEmpty;
+$('refreshBtn').onclick=refresh;
+$('closeBtn').onclick=closeInsp;
+$('inspBack').onclick=leaveInsp;
+$('closedBack').onclick=leaveInsp;
+$('reopenBtn').onclick=reopenInsp;
+$('qMinus').onclick=()=>{ if(S.unit){ S.unit.qty=Math.max(1,S.unit.qty-1); $('qN').textContent=S.unit.qty; } };
+$('qPlus').onclick=()=>{ if(S.unit){ S.unit.qty=Math.min(999,S.unit.qty+1); $('qN').textContent=S.unit.qty; } };
+$('vOk').onclick=()=>{ const u=S.unit; if(!u) return;
+  if(u.owner_ok===false && !confirm('This SKU belongs to another client. Send it to THIS client\'s pallet as OK?')) return;
+  u.verdict='ok'; u.reason=null; u.step='dest'; renderUnit(); };
+$('vBad').onclick=()=>{ const u=S.unit; if(!u) return; u.verdict='rma'; u.step='reason'; renderUnit(); };
+$('camUnit').onclick=async()=>{ const u=S.unit; if(!u) return; const j=await takePhoto('item'); if(j&&S.unit===u){ u.photo=j; renderUnitPhoto(); } };
+$('noteBox').addEventListener('input',()=>{ if(S.unit) S.unit.note=$('noteBox').value; });
+$('toPallet').onclick=()=>{ const u=S.unit; if(!u) return;
+  if(!u.reason){ toast('Pick a reason'); feedback('err'); return; }
+  if(u.reason==='other' && !String(u.note||'').trim()){ toast('Write a short note for "Other"'); feedback('err'); $('noteBox').focus(); return; }
+  if(!u.photo){ toast('Take the photo of the problem'); feedback('err'); return; }
+  if(u.photo.state==='error'){ toast('The photo was not saved — tap it to retry'); feedback('err'); return; }
+  u.step='dest'; renderUnit(); };
+$('unitCancel').onclick=()=>{ if(S.unit && S.unit.step!=='verdict' && !confirm('Cancel this unit? Nothing is saved.')) return; S.unit=null; renderInsp(); go('insp'); };
+
+(function(){ let saved=null, ok=null; try{ saved=localStorage.getItem('frm_op'); ok=localStorage.getItem('frm_ok'); }catch(e){}
+  if(saved) $('opname').value=saved; if(saved&&ok==='1'){ S.operator=saved; enterApp(); } })();
+</script>
+</body>
+</html>
