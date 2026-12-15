@@ -128,6 +128,35 @@ async function fetchShipments(startDate, endDate) {
   return all;
 }
 
+// Orders marked as shipped in ShipStation without buying the label there
+// (label bought on ups.com, LTL, etc.) have NO /shipments record — only a
+// /fulfillments one. Without this the order silently vanished from Tracking
+// (case LUMINOLI-01, Dec 2026).
+async function fetchFulfillments(orderId) {
+  const url = `${SS_BASE}/fulfillments?orderId=${encodeURIComponent(orderId)}&pageSize=50`;
+  const res = await fetch(url, { headers: ssHeaders() });
+  if (!res.ok) return [];
+  const data = await res.json();
+  return (data.fulfillments || []).filter((f) => f.trackingNumber && !f.voided);
+}
+
+// Freight booked outside ShipStation (uShip / brokers): table
+// portal_freight_shipments, one row per LTL order.
+async function fetchFreight(clientId, startDate) {
+  const res = await sbFetch(
+    `portal_freight_shipments?client_id=eq.${clientId}&ship_date=gte.${startDate}` +
+      `&select=order_number,recipient,destination,carrier,pro_number,bol_number,tracking_url,ship_date,boxes,pallets,status`
+  );
+  if (!res.ok) return [];
+  const data = await res.json();
+  return Array.isArray(data) ? data : [];
+}
+
+// Boxes per order = sum of item quantities (wholesale clients sell by carton).
+function orderBoxes(o) {
+  return (o.items || []).reduce((n, it) => n + (Number(it.quantity) || 0), 0);
+}
+
 async function resolveStoreIds(storeName, aliases) {
   const candidates = [storeName, ...(aliases || [])]
     .filter(Boolean)
@@ -238,6 +267,7 @@ exports.handler = async (event) => {
 
     // Step 2: build a Set of orderIds belonging to this client.
     let clientOrderIds = null;
+    let matchingOrders = [];
     let storeIds = [];
 
     if (billingSource === 'ss_cf1') {
@@ -255,7 +285,7 @@ exports.handler = async (event) => {
         modifyDateStart: startDate,
         modifyDateEnd: endDate,
       });
-      const matchingOrders = orders.filter((o) => {
+      matchingOrders = orders.filter((o) => {
         const v = (o.advancedOptions && o.advancedOptions.customField1) || '';
         return String(v).trim().toLowerCase() === cf1Lower;
       });
@@ -289,10 +319,13 @@ exports.handler = async (event) => {
     const shipped = matched.filter((sh) => sh.trackingNumber && !sh.voided);
 
     // Step 5: project to UI rows.
+    const boxesByOrder = new Map(matchingOrders.map((o) => [o.orderId, orderBoxes(o)]));
     const rows = shipped.map((sh) => {
       const carrier = sh.carrierCode || '';
       const tn = sh.trackingNumber || '';
       return {
+        kind: 'parcel',
+        boxes: boxesByOrder.get(sh.orderId) || null,
         orderNumber: sh.orderNumber || '',
         orderDate: sh.orderDate || sh.createDate || '',
         shipDate: sh.shipDate || '',
@@ -309,6 +342,55 @@ exports.handler = async (event) => {
       };
     });
 
+    // Step 5b: shipped orders with no label in ShipStation → /fulfillments.
+    if (billingSource === 'ss_cf1') {
+      const withShipment = new Set(shipped.map((sh) => sh.orderId));
+      const missing = matchingOrders.filter((o) => !withShipment.has(o.orderId)).slice(0, 25);
+      const fulfills = await Promise.all(missing.map((o) => fetchFulfillments(o.orderId).then((fs) => ({ o, fs }))));
+      for (const { o, fs } of fulfills) {
+        const st = o.shipTo || {};
+        for (const f of fs.slice(0, 1)) {
+          const carrier = f.carrierCode || '';
+          rows.push({
+            kind: 'parcel',
+            boxes: orderBoxes(o) || null,
+            orderNumber: o.orderNumber || '',
+            orderDate: o.orderDate || '',
+            shipDate: f.shipDate || o.shipDate || '',
+            recipient: st.name || '',
+            destination: [st.city, st.state].filter(Boolean).join(', '),
+            country: st.country || '',
+            carrier,
+            service: '',
+            trackingNumber: f.trackingNumber,
+            trackingUrl: trackingUrl(carrier, f.trackingNumber),
+            status: 'Shipped',
+          });
+        }
+      }
+    }
+
+    // Step 5c: freight (LTL) booked outside ShipStation.
+    const freight = await fetchFreight(client.id, startDate);
+    for (const fr of freight) {
+      rows.push({
+        kind: 'freight',
+        boxes: fr.boxes || null,
+        pallets: fr.pallets || null,
+        orderNumber: fr.order_number || '',
+        orderDate: '',
+        shipDate: fr.ship_date || '',
+        recipient: fr.recipient || '',
+        destination: fr.destination || '',
+        country: 'US',
+        carrier: fr.carrier || 'LTL',
+        service: 'LTL',
+        trackingNumber: fr.pro_number ? `PRO ${fr.pro_number}` : (fr.bol_number ? `BOL ${fr.bol_number}` : ''),
+        trackingUrl: fr.tracking_url || '',
+        status: fr.status || 'Shipped',
+      });
+    }
+
     rows.sort((a, b) => {
       const da = a.shipDate ? new Date(a.shipDate).getTime() : 0;
       const db = b.shipDate ? new Date(b.shipDate).getTime() : 0;
@@ -318,6 +400,7 @@ exports.handler = async (event) => {
     const uniqueCarriers = new Set(rows.map((r) => r.carrier).filter(Boolean));
     const kpis = {
       totalShipments: rows.length,
+      totalBoxes: rows.reduce((n, r) => n + (Number(r.boxes) || 0), 0),
       carriers: uniqueCarriers.size,
     };
 
