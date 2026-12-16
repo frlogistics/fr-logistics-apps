@@ -28,7 +28,7 @@ const ALLOWED_ORIGINS = [
 ];
 const ADMIN_EMAIL = 'warehouse@fr-logistics.net';
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const VISIBLE = ['sent', 'approved', 'ordered', 'expired'];
+const VISIBLE = ['sent', 'approved', 'ordered', 'expired', 'cancelled'];
 
 function cors(origin) {
   return {
@@ -158,6 +158,8 @@ function publicQuote(q) {
     extras: (q.extras || []).map((x) => ({ label: x.label, amount: r2(x.amount) })),
     grand_total: q.status === 'draft' ? null : r2(q.grand_total),
     can_approve: q.status === 'sent' && (!q.valid_until || q.valid_until >= miamiParts().iso),
+    // Void: a quote FR sent, or the client's own request FR has not priced yet.
+    can_void: q.status === 'sent' || (q.status === 'draft' && !!portal),
     orders: q.status === 'draft' && !portal ? [] : orders,
   };
 }
@@ -308,6 +310,32 @@ async function actionRequest(client, body, actor) {
   throw new HttpError(500, 'Could not assign a quote number');
 }
 
+async function actionVoid(client, body, actor) {
+  const id = String(body.quote_id || '');
+  if (!UUID_RE.test(id)) throw new HttpError(400, 'Invalid quote');
+  const rows = await sb(`ship_quotes?id=eq.${enc(id)}&client_id=eq.${enc(client.id)}&select=id,quote_code,status,meta,order_count,grand_total&limit=1`);
+  const q = rows && rows[0];
+  if (!q) throw new HttpError(404, 'Quote not found');
+  if (q.status === 'cancelled') return { ok: true, status: 'cancelled' };
+  const ownRequest = q.status === 'draft' && q.meta && q.meta.source === 'portal';
+  if (q.status !== 'sent' && !ownRequest) throw new HttpError(409, 'This quote can no longer be voided. Contact FR-Logistics.');
+  const meta = { ...(q.meta || {}), client_voided_by: actor, client_voided_at: new Date().toISOString() };
+  await sb(`ship_quotes?id=eq.${enc(id)}&status=eq.${enc(q.status)}`, {
+    method: 'PATCH',
+    body: { status: 'cancelled', updated_by: `portal:${actor}`, meta },
+    prefer: 'return=minimal',
+  });
+  await notifyFR(
+    `VOIDED ${q.quote_code} · ${client.company || client.client_code}`,
+    notifyHtml('Quote voided by the client', client, [
+      `Quote <b>${esc(q.quote_code)}</b> · ${q.order_count} order${q.order_count === 1 ? '' : 's'}` +
+        (q.status === 'sent' ? ` · $${r2(q.grand_total).toFixed(2)}` : ' · (request not priced yet)'),
+      `<p style="margin:10px 0 0;color:#475569;font-size:12px;">Voided in the portal by ${esc(actor)}. Nothing to ship for this quote.</p>`,
+    ], quoterLink(client.id, q.id), 'Open in Shipping Quoter'),
+  );
+  return { ok: true, status: 'cancelled' };
+}
+
 async function actionApprove(client, body, actor) {
   const id = String(body.quote_id || '');
   if (!UUID_RE.test(id)) throw new HttpError(400, 'Invalid quote');
@@ -324,10 +352,10 @@ async function actionApprove(client, body, actor) {
     prefer: 'return=minimal',
   });
   await notifyFR(
-    `APPROVED ${q.quote_code} · ${client.company || client.client_code} · $${r2(q.grand_total).toFixed(2)}`,
-    notifyHtml('Quote approved by the client', client, [
+    `ACCEPTED ${q.quote_code} · ${client.company || client.client_code} · $${r2(q.grand_total).toFixed(2)}`,
+    notifyHtml('Quote accepted by the client', client, [
       `Quote <b>${esc(q.quote_code)}</b> · ${q.order_count} order${q.order_count === 1 ? '' : 's'} · <b>$${r2(q.grand_total).toFixed(2)}</b>`,
-      `<p style="margin:10px 0 0;color:#475569;font-size:12px;">Approved in the portal by ${esc(actor)}. Next: create the orders from the Shipping Quoter.</p>`,
+      `<p style="margin:10px 0 0;color:#475569;font-size:12px;">Accepted in the portal by ${esc(actor)}. Next: create the orders from the Shipping Quoter.</p>`,
     ], quoterLink(client.id, q.id), 'Create the orders'),
   );
   return { ok: true, status: 'approved' };
@@ -375,6 +403,7 @@ exports.handler = async (event) => {
     if (event.httpMethod !== 'POST') return json(405, { ok: false, error: 'Method not allowed' });
     if (body.action === 'request') return json(200, await actionRequest(r.client, body, actor));
     if (body.action === 'approve') return json(200, await actionApprove(r.client, body, actor));
+    if (body.action === 'void') return json(200, await actionVoid(r.client, body, actor));
     return json(400, { ok: false, error: 'Unknown action' });
   } catch (e) {
     if (e instanceof HttpError) return json(e.code, { ok: false, error: e.message });

@@ -92,11 +92,17 @@ export const handler = async (event) => {
     const isAdmin = portalUser.toLowerCase() === ADMIN_EMAIL.toLowerCase();
     const since = new Date(Date.now() - WINDOW_DAYS * 86400 * 1000).toISOString();
 
+    // 2026-12-16: admin "Viewing as" a client → only that client's returns
+    // (still with cost). Without as_client the admin keeps the all-clients list.
+    const asClient = String(event.queryStringParameters?.as_client || '').trim();
+    const viewingAs = isAdmin && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(asClient) ? asClient : '';
+
     let url;
     if (isAdmin) {
-      // ADMIN: all clients, last 30 days, WITH cost.
+      // ADMIN: all clients (or the one being viewed), last 30 days, WITH cost.
       url =
         `return_labels?created_at=gte.${since}` +
+        (viewingAs ? `&client_id=eq.${viewingAs}` : '') +
         `&select=${ADMIN_COLUMNS}` +
         `&order=created_at.desc`;
     } else {
@@ -147,6 +153,7 @@ export const handler = async (event) => {
       ok: true,
       mode: 'ok',
       isAdmin,
+      viewingAs: viewingAs || null,
       count: returns.length,
       returns,
     };
