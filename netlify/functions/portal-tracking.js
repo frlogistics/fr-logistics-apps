@@ -397,7 +397,18 @@ exports.handler = async (event) => {
       return db - da;
     });
 
-    const uniqueCarriers = new Set(rows.map((r) => r.carrier).filter(Boolean));
+    // Same carrier can come with different codes (ups, ups_walleted, UPS…).
+    const carrierFamily = (c) => {
+      const x = String(c || '').toLowerCase();
+      if (!x) return '';
+      if (x.includes('ups')) return 'UPS';
+      if (x.includes('fedex')) return 'FEDEX';
+      if (x.includes('usps') || x.includes('stamps')) return 'USPS';
+      if (x.includes('dhl')) return 'DHL';
+      return x.toUpperCase();
+    };
+    rows.forEach((r) => { if (r.kind !== 'freight') r.carrier = carrierFamily(r.carrier) || r.carrier; });
+    const uniqueCarriers = new Set(rows.map((r) => carrierFamily(r.carrier)).filter(Boolean));
     const kpis = {
       totalShipments: rows.length,
       totalBoxes: rows.reduce((n, r) => n + (Number(r.boxes) || 0), 0),
