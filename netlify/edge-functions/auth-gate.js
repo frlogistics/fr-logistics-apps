@@ -144,6 +144,43 @@ function serviceKey() {
 const CACHE = new Map();
 const TTL_MS = 60 * 1000;
 
+// Several logins per client (2026-12-15): fr_clients.portal_users holds the
+// extra emails. Every portal-* function still resolves the client by
+// portal_user, so for an extra login we forward the client's PRIMARY
+// portal_user — one place, no change in the 14 portal functions. The real
+// signed-in email still travels in x-fr-user-email for auditing.
+const ALIAS_CACHE = new Map();
+async function primaryPortalUser(email) {
+  const hit = ALIAS_CACHE.get(email);
+  if (hit && hit.exp > Date.now()) return hit.primary;
+  let primary = email;
+  const sk = serviceKey();
+  if (sk) {
+    try {
+      const direct = await fetch(
+        `${SUPABASE_URL}/rest/v1/fr_clients?portal_user=eq.${encodeURIComponent(email)}&select=id&limit=1`,
+        { headers: { apikey: sk, Authorization: `Bearer ${sk}` } }
+      );
+      const d = direct.ok ? await direct.json() : [];
+      if (!Array.isArray(d) || !d.length) {
+        const r = await fetch(
+          `${SUPABASE_URL}/rest/v1/fr_clients?portal_users=cs.${encodeURIComponent('{"' + email + '"}')}&select=portal_user&limit=2`,
+          { headers: { apikey: sk, Authorization: `Bearer ${sk}` } }
+        );
+        const rows = r.ok ? await r.json() : [];
+        // Exactly one client and it has a primary login: map to it. Zero or
+        // ambiguous: keep the email (the functions answer "no client").
+        if (Array.isArray(rows) && rows.length === 1 && rows[0].portal_user) {
+          primary = String(rows[0].portal_user).toLowerCase();
+        }
+      }
+    } catch { /* keep the email */ }
+  }
+  if (ALIAS_CACHE.size > 500) ALIAS_CACHE.clear();
+  ALIAS_CACHE.set(email, { exp: Date.now() + TTL_MS, primary });
+  return primary;
+}
+
 async function whoIs(token) {
   const hit = CACHE.get(token);
   if (hit && hit.exp > Date.now()) return hit.email;
@@ -238,13 +275,14 @@ export default async (request, context) => {
     if (STAFF_EMAILS.has(email)) headers.set("x-fr-user-staff", "1");
 
     // Identity comes from the session, never from the request.
+    const portalUser = isAdmin ? email : await primaryPortalUser(email);
     const u = new URL(url.toString());
-    u.searchParams.set("portal_user", email);
+    u.searchParams.set("portal_user", portalUser);
     if (!isAdmin) u.searchParams.delete("as_client");
 
     let b = bodyText;
     if (body && typeof body === "object" && !Array.isArray(body)) {
-      body.portal_user = email;
+      body.portal_user = portalUser;
       if (!isAdmin) delete body.as_client;
       b = JSON.stringify(body);
       headers.delete("content-length");

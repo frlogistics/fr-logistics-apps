@@ -152,6 +152,18 @@ async function fetchFreight(clientId, startDate) {
   return Array.isArray(data) ? data : [];
 }
 
+// Per-box trackings of multi-package parcel shipments: table
+// shipment_packages (one row per box). Attached to the order row so the
+// client can follow every box, not only the master tracking.
+async function fetchPackages(clientId) {
+  const res = await sbFetch(
+    `shipment_packages?client_id=eq.${clientId}&select=order_number,box_seq,box_total,content,carrier,tracking&order=order_number.asc,box_seq.asc&limit=2000`
+  );
+  if (!res.ok) return [];
+  const data = await res.json();
+  return Array.isArray(data) ? data : [];
+}
+
 // Boxes per order = sum of item quantities (wholesale clients sell by carton).
 function orderBoxes(o) {
   return (o.items || []).reduce((n, it) => n + (Number(it.quantity) || 0), 0);
@@ -389,6 +401,20 @@ exports.handler = async (event) => {
         trackingUrl: fr.tracking_url || '',
         status: fr.status || 'Shipped',
       });
+    }
+
+    // Step 5d: per-box trackings.
+    const pk = await fetchPackages(client.id);
+    if (pk.length) {
+      const byOrder = new Map();
+      for (const p of pk) {
+        if (!byOrder.has(p.order_number)) byOrder.set(p.order_number, []);
+        byOrder.get(p.order_number).push({
+          seq: p.box_seq, of: p.box_total, content: p.content || '',
+          trackingNumber: p.tracking, trackingUrl: trackingUrl(p.carrier || 'ups', p.tracking),
+        });
+      }
+      rows.forEach((r) => { const list = byOrder.get(r.orderNumber); if (list) r.packages = list; });
     }
 
     rows.sort((a, b) => {

@@ -12,8 +12,12 @@
 //   2. Writes that email into fr_clients.portal_user, which is what every
 //      portal-* function looks the client up by.
 //
-// POST { client_id, email }
-//   -> { ok, portal_user, auth_user: 'created'|'existing', link: 'set'|'already_set' }
+// POST { client_id, email[, additional:true] }
+//   -> { ok, portal_user, auth_user: 'created'|'existing', link: 'set'|'already_set'|'added' }
+//
+// additional:true (2026-12-15) = extra login for a client that already has a
+// portal_user: the email goes into fr_clients.portal_users and the edge gate
+// maps it to the primary login, so the person sees the same account.
 //
 // NOTE: uses SUPABASE_URL + SUPABASE_SERVICE_KEY only. No new environment
 // variables — the site is at the 4KB Lambda ceiling (see deploy constraints).
@@ -85,7 +89,7 @@ exports.handler = async (event) => {
   try {
     // ── 1. Client must exist ────────────────────────────────────────────────
     const cRes = await fetch(
-      `${SUPABASE_URL}/rest/v1/fr_clients?id=eq.${encodeURIComponent(clientId)}&select=id,company,name,portal_user`,
+      `${SUPABASE_URL}/rest/v1/fr_clients?id=eq.${encodeURIComponent(clientId)}&select=id,company,name,portal_user,portal_users`,
       { headers: sbHeaders() }
     );
     if (!cRes.ok) {
@@ -104,8 +108,13 @@ exports.handler = async (event) => {
       `${SUPABASE_URL}/rest/v1/fr_clients?portal_user=eq.${encodeURIComponent(email)}&select=id,company`,
       { headers: sbHeaders() }
     );
+    const dup2Res = await fetch(
+      `${SUPABASE_URL}/rest/v1/fr_clients?portal_users=cs.${encodeURIComponent('{"' + email + '"}')}&select=id,company`,
+      { headers: sbHeaders() }
+    );
     if (dupRes.ok) {
-      const dups = (await dupRes.json()).filter((r) => String(r.id) !== String(clientId));
+      const extra = dup2Res.ok ? await dup2Res.json() : [];
+      const dups = (await dupRes.json()).concat(Array.isArray(extra) ? extra : []).filter((r) => String(r.id) !== String(clientId));
       if (dups.length) {
         return {
           statusCode: 409,
@@ -155,7 +164,23 @@ exports.handler = async (event) => {
 
     // ── 3. Link the client record ───────────────────────────────────────────
     let link = 'already_set';
-    if (String(client.portal_user || '').toLowerCase() !== email) {
+    const primary = String(client.portal_user || '').toLowerCase();
+    if (body.additional && primary && primary !== email) {
+      const list = Array.isArray(client.portal_users) ? client.portal_users.map((x) => String(x).toLowerCase()) : [];
+      if (!list.includes(email)) {
+        const patchRes = await fetch(
+          `${SUPABASE_URL}/rest/v1/fr_clients?id=eq.${encodeURIComponent(clientId)}`,
+          { method: 'PATCH', headers: sbHeaders({ Prefer: 'return=minimal' }), body: JSON.stringify({ portal_users: list.concat(email) }) }
+        );
+        if (!patchRes.ok) {
+          const detail = await patchRes.text();
+          return { statusCode: 502, headers, body: JSON.stringify({ error: 'Could not add portal user', detail, auth_user: authUser }) };
+        }
+        link = 'added';
+      }
+      return { statusCode: 200, headers, body: JSON.stringify({ ok: true, portal_user: primary, extra_user: email, auth_user: authUser, link }) };
+    }
+    if (primary !== email) {
       const patchRes = await fetch(
         `${SUPABASE_URL}/rest/v1/fr_clients?id=eq.${encodeURIComponent(clientId)}`,
         {
