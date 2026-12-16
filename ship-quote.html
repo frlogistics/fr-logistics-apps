@@ -600,6 +600,7 @@ function loadQuoteIntoState(q) {
     if (!o.ltl) o.ltl = { cost: 0, location_type: 'Residence', liftgate: true, reference: '' };
     if (o.mode === 'ltl' && n0(so.pallet_weight_lb) > 0 && r2(so.pallet_weight_lb) !== r2(weightOf(o) + n0(S.tare) * palletsOf(o))) o.pallet_weight_lb = n0(so.pallet_weight_lb);
     o.rated_sig = o.rate ? sigOf(o) : null;
+    o._booking = (q.freight || []).find((f) => f.order_n === so.n) || null;
     return o;
   });
   S.dirty = false;
@@ -844,7 +845,7 @@ function modeBoxHtml(o, dis) {
         <div><label>uShip quote #</label><input data-f="ltl.reference" value="${v(o.ltl.reference)}" ${dis}></div>
       </div>
       <label class="chk" style="margin-top:6px"><input type="checkbox" data-f="ltl.liftgate" ${o.ltl.liftgate ? 'checked' : ''} ${dis}> Liftgate at delivery</label>
-      <div class="small muted" style="margin-top:4px">Pallet 40×48. Auto weight = boxes + ${esc(lbs(S.tare))} lb per empty pallet. Quote it in uShip with the same place type and liftgate.</div></div>`;
+      <div class="small muted" style="margin-top:4px">Pallet 40×48. Auto weight = boxes + ${esc(lbs(S.tare))} lb per empty pallet. Quote it in uShip with the same place type and liftgate.</div>${bookingBox(o)}</div>`;
   }
   if (o.mode === 'pickup_cartons' || o.mode === 'pickup_pallet') {
     const pal = o.mode === 'pickup_pallet'
@@ -853,6 +854,47 @@ function modeBoxHtml(o, dis) {
       <label class="chk"><input type="checkbox" data-f="show_alt" ${o.show_alt ? 'checked' : ''} ${dis}> Also show the ${o.mode === 'pickup_cartons' ? 'pallet' : 'boxes'} option in the email (they choose)</label></div>`;
   }
   return '<div class="box small muted">The buyer ships with their own carrier or label: prep only, no shipping charge.</div>';
+}
+
+// Booked LTL → client portal Tracking tab (portal_freight_shipments).
+// Editable even when the quote is ordered/locked: the booking comes after.
+function bookingBox(o) {
+  if (!S.quote || !S.quote.id) return '<div class="small muted" style="margin-top:8px">Save the quote to register the booking for the client portal.</div>';
+  const bk = o._booking || {};
+  const done = bk.pro_number || bk.bol_number
+    ? `<span class="small" style="color:#065F46;font-weight:700">✓ In the client portal: ${esc(bk.carrier || '')}${bk.pro_number ? ' · PRO ' + esc(bk.pro_number) : ''}${bk.bol_number ? ' · BOL ' + esc(bk.bol_number) : ''} · pickup ${esc(bk.ship_date || '')}</span>`
+    : '<span class="small muted">Not in the client portal yet.</span>';
+  return `<div style="margin-top:10px;padding-top:8px;border-top:1px dashed #cbd5e1">
+      <label>Booked? Register it for the client portal (Tracking tab)</label>
+      <div class="grid g6">
+        <div><label>Carrier</label><input data-bk="carrier" value="${esc(bk.carrier || '')}" placeholder="SEFL"></div>
+        <div><label>PRO #</label><input data-bk="pro_number" value="${esc(bk.pro_number || '')}"></div>
+        <div><label>BOL #</label><input data-bk="bol_number" value="${esc(bk.bol_number || '')}"></div>
+        <div><label>Pickup date</label><input data-bk="ship_date" type="date" value="${esc(bk.ship_date || todayMiami())}"></div>
+        <div style="grid-column:span 2"><label>Tracking link (optional)</label><input data-bk="tracking_url" value="${esc(bk.tracking_url || '')}" placeholder="auto for SEFL, ODFL, Estes, Saia, XPO…"></div>
+      </div>
+      <div class="row" style="margin-top:6px;gap:10px;align-items:center"><button class="icon go" data-act="regfreight">${bk.pro_number || bk.bol_number ? 'Update booking' : 'Register booking'}</button>${done}</div>
+    </div>`;
+}
+
+async function registerFreight(o, btn) {
+  const box = btn.closest('.box');
+  const val = (k) => { const el = box.querySelector(`[data-bk="${k}"]`); return el ? el.value.trim() : ''; };
+  const i = S.quote.orders.indexOf(o);
+  btn.disabled = true;
+  try {
+    const j = await api('POST', {
+      action: 'register_freight', quote_id: S.quote.id, n: i + 1, ref: o.ref,
+      carrier: val('carrier'), pro_number: val('pro_number'), bol_number: val('bol_number'),
+      ship_date: val('ship_date'), tracking_url: val('tracking_url'),
+    });
+    o._booking = j.freight || null;
+    renderOrder(o);
+    msg('msgOrders', 'ok', `Order ${i + 1}: booking registered — the client sees it in Tracking.`);
+  } catch (e) {
+    msg('msgOrders', 'err', `Order ${i + 1}: ${e.message}`);
+    btn.disabled = false;
+  }
 }
 
 function renderExtras() {
@@ -1617,6 +1659,7 @@ $('orders').addEventListener('click', (ev) => {
   const o = orderOf(b); if (!o) return;
   const list = S.quote.orders, i = list.indexOf(o), act = b.dataset.act;
   if (act === 'rate') { rateOrder(o); return; }
+  if (act === 'regfreight') { registerFreight(o, b); return; }
   if (act === 'del') { if (!confirm(`Remove order #${i + 1} (${o.ref})?`)) return; list.splice(i, 1); }
   else if (act === 'up' && i > 0) { list.splice(i, 1); list.splice(i - 1, 0, o); }
   else if (act === 'down' && i < list.length - 1) { list.splice(i, 1); list.splice(i + 1, 0, o); }

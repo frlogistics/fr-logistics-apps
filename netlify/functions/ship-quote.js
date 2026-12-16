@@ -423,7 +423,76 @@ async function getQuote(id) {
 }
 
 async function actionQuote(url) {
-  return j({ ok: true, quote: await getQuote(url.searchParams.get("id")) });
+  const q = await getQuote(url.searchParams.get("id"));
+  // LTL bookings already registered for the client portal (Tracking tab).
+  const freight = await sb(
+    `portal_freight_shipments?quote_id=eq.${q.id}&select=order_n,order_number,carrier,pro_number,bol_number,tracking_url,ship_date,created_at,created_by`
+  ).catch(() => []);
+  return j({ ok: true, quote: { ...q, freight: Array.isArray(freight) ? freight : [] } });
+}
+
+// ─── LTL booking → client portal (portal_freight_shipments) ─────────────────
+// Freight booked in uShip never reaches ShipStation, so the client's Tracking
+// tab can't see it. Registering the booking here (carrier + PRO/BOL + pickup
+// date) makes portal-tracking show it with its boxes and pallets.
+const FREIGHT_LINKS = {
+  SEFL: "https://www.sefl.com/",
+  "SOUTHEASTERN FREIGHT LINES": "https://www.sefl.com/",
+  ODFL: "https://www.odfl.com/us/en/tools/trace-track-ltl-freight.html",
+  "OLD DOMINION": "https://www.odfl.com/us/en/tools/trace-track-ltl-freight.html",
+  ESTES: "https://www.estes-express.com/myestes/shipment-tracking/",
+  SAIA: "https://www.saia.com/track",
+  XPO: "https://www.xpo.com/track/",
+  "R+L": "https://www2.rlcarriers.com/freight/shipping/shipment-tracing",
+  "R+L CARRIERS": "https://www2.rlcarriers.com/freight/shipping/shipment-tracing",
+  ABF: "https://arcb.com/tools/tracking",
+  TFORCE: "https://www.tforcefreight.com/ltl/apps/Tracking",
+  AAA: "https://www.aaacooper.com/Tracing",
+  "AAA COOPER": "https://www.aaacooper.com/Tracing",
+};
+
+async function actionRegisterFreight(b, actor) {
+  const q = await getQuote(b.quote_id);
+  if (q.status === "cancelled") throw new HttpError(409, "This quote is cancelled.");
+  const n = Math.round(Number(b.n));
+  const ref = clip(b.ref, 50);
+  const orders = Array.isArray(q.orders) ? q.orders : [];
+  const o = orders.find((x) => x.n === n && (!ref || x.ref === ref)) || (ref ? orders.find((x) => x.ref === ref) : null);
+  if (!o) throw new HttpError(404, "Order not found in the saved quote — save the quote first.");
+  if (o.mode !== "ltl") throw new HttpError(400, "Only LTL (pallet) orders are registered as freight.");
+  const carrier = clip(b.carrier, 60).toUpperCase();
+  if (!carrier) throw new HttpError(400, "Carrier is required (e.g. SEFL).");
+  const pro = clip(b.pro_number, 40);
+  const bol = clip(b.bol_number, 40);
+  if (!pro && !bol) throw new HttpError(400, "Type the PRO or the BOL number.");
+  const shipDate = String(b.ship_date || "");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(shipDate)) throw new HttpError(400, "Pickup date is required (YYYY-MM-DD).");
+  const url = clip(b.tracking_url, 300);
+  if (url && !/^https:\/\//i.test(url)) throw new HttpError(400, "Tracking link must start with https://");
+  const boxes = (o.cartons || []).reduce((t, c) => t + (Number(c.qty) || 0), 0);
+  const row = {
+    client_id: q.client_id,
+    client_code: q.client_code || null,
+    quote_id: q.id,
+    order_n: o.n,
+    order_number: o.ref || `${q.quote_code}-${o.n}`,
+    recipient: clip(o.name, 80) || null,
+    destination: [o.city, o.state].filter(Boolean).join(", ").toUpperCase() || null,
+    carrier,
+    pro_number: pro || null,
+    bol_number: bol || null,
+    tracking_url: url || FREIGHT_LINKS[carrier] || null,
+    ship_date: shipDate,
+    boxes: boxes || null,
+    pallets: Math.max(1, Math.round(Number(o.pallets) || 1)),
+    status: "Shipped",
+    notes: [o.ltl && o.ltl.reference ? `uShip quote ${o.ltl.reference}` : "", o.ltl && o.ltl.liftgate ? "liftgate" : ""].filter(Boolean).join(" · ") || null,
+    created_by: actor,
+  };
+  const r = await sb("portal_freight_shipments?on_conflict=quote_id,order_n", {
+    method: "POST", body: row, prefer: "resolution=merge-duplicates,return=representation",
+  });
+  return j({ ok: true, freight: r && r[0] });
 }
 
 // ─── Rates (ShipStation API v2) ─────────────────────────────────────────────
@@ -1036,6 +1105,7 @@ export default async function handler(req) {
         case "save_quote": return await actionSaveQuote(b, actor);
         case "set_status": return await actionSetStatus(b, actor);
         case "create_orders": return await actionCreateOrders(b, actor);
+        case "register_freight": return await actionRegisterFreight(b, actor);
         default: throw new HttpError(400, `unknown POST action: ${b.action || "(none)"}`);
       }
     }
