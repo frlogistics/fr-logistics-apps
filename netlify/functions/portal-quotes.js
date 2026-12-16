@@ -64,6 +64,45 @@ async function sb(path, opts = {}) {
   return text ? JSON.parse(text) : null;
 }
 
+// FR is told by email when a client requests or approves a quote (Resend,
+// same sender as the other alerts). A failed email never fails the request.
+const NOTIFY_TO = ['josefuentes@fr-logistics.net', 'warehouse@fr-logistics.net'];
+const NOTIFY_FROM = 'FR-Logistics <alerts@fr-logistics.net>';
+const NOTIFY_FROM_FALLBACK = 'onboarding@resend.dev';
+const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+async function notifyFR(subject, html, from = NOTIFY_FROM) {
+  const key = process.env.RESEND_API_KEY;
+  if (!key) { console.warn('[portal-quotes] RESEND_API_KEY missing, no email'); return false; }
+  try {
+    const r = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ from, to: NOTIFY_TO, subject, html }),
+    });
+    if (!r.ok) {
+      if (from !== NOTIFY_FROM_FALLBACK) return notifyFR(subject, html, NOTIFY_FROM_FALLBACK);
+      console.warn('[portal-quotes] Resend', r.status, (await r.text()).slice(0, 200));
+      return false;
+    }
+    return true;
+  } catch (e) { console.warn('[portal-quotes] email failed', e); return false; }
+}
+
+function quoterLink(clientId, quoteId) {
+  return `https://apps.fr-logistics.net/ship-quote.html?client=${enc(clientId)}&quote=${enc(quoteId)}`;
+}
+
+function notifyHtml(title, client, lines, link, linkLabel) {
+  return `<div style="font-family:Arial,Helvetica,sans-serif;max-width:620px;color:#0F172A;">
+  <div style="background:#065F46;color:#fff;padding:14px 18px;font-weight:700;font-size:16px;">FR-LOGISTICS · ${esc(title)}</div>
+  <div style="padding:16px 18px;border:1px solid #e2e8f0;border-top:0;font-size:14px;line-height:1.55;">
+    <p style="margin:0 0 10px;"><b>${esc(client.company || client.client_code)}</b> (${esc(client.client_code || '')})</p>
+    ${lines.map((l) => `<div>${l}</div>`).join('')}
+    <p style="margin:16px 0 0;"><a href="${esc(link)}" style="background:#16a34a;color:#fff;padding:9px 16px;border-radius:6px;text-decoration:none;font-weight:700;">${esc(linkLabel)}</a></p>
+  </div></div>`;
+}
+
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const clip = (v, n) => String(v == null ? '' : v).trim().slice(0, n);
 const enc = encodeURIComponent;
@@ -247,7 +286,19 @@ async function actionRequest(client, body, actor) {
     let quote_code = base;
     for (let i = 2; set.has(quote_code) && i < 100; i++) quote_code = `${base}-${i}`;
     try {
-      await sb('ship_quotes', { method: 'POST', body: { ...row, quote_code }, prefer: 'return=minimal' });
+      const ins = await sb('ship_quotes', { method: 'POST', body: { ...row, quote_code }, prefer: 'return=representation' });
+      const id = ins && ins[0] && ins[0].id;
+      const boxes = orders.reduce((n, o) => n + o.boxes, 0);
+      await notifyFR(
+        `Quote request ${quote_code} · ${client.company || client.client_code} · ${orders.length} order${orders.length === 1 ? '' : 's'}`,
+        notifyHtml('New quote request from the portal', client, [
+          `Quote <b>${esc(quote_code)}</b> · ${orders.length} order${orders.length === 1 ? '' : 's'} · ${boxes} boxes`,
+          ...orders.slice(0, 15).map((o) => `&nbsp;&nbsp;${esc(o.ref || '#' + o.n)} · ${esc(o.name || o.company)} · ${esc([o.city, o.state].filter(Boolean).join(', '))} · ${esc(o.mode)} · ${o.cartons.map((c) => esc(c.qty + '× ' + c.short)).join(', ')}`),
+          orders.length > 15 ? `&nbsp;&nbsp;…and ${orders.length - 15} more` : '',
+          note ? `<p style="margin:10px 0 0;"><b>Client note:</b> ${esc(note)}</p>` : '',
+          `<p style="margin:10px 0 0;color:#475569;font-size:12px;">Requested by ${esc(actor)}. Price it in the Shipping Quoter and mark it Sent — the client approves it in the portal.</p>`,
+        ], id ? quoterLink(client.id, id) : 'https://apps.fr-logistics.net/ship-quote.html', 'Open in Shipping Quoter'),
+      );
       return { ok: true, quote_code, orders: orders.length };
     } catch (e) {
       if (e.duplicate && attempt < 3) continue;
@@ -260,7 +311,7 @@ async function actionRequest(client, body, actor) {
 async function actionApprove(client, body, actor) {
   const id = String(body.quote_id || '');
   if (!UUID_RE.test(id)) throw new HttpError(400, 'Invalid quote');
-  const rows = await sb(`ship_quotes?id=eq.${enc(id)}&client_id=eq.${enc(client.id)}&select=id,status,valid_until,meta&limit=1`);
+  const rows = await sb(`ship_quotes?id=eq.${enc(id)}&client_id=eq.${enc(client.id)}&select=id,quote_code,status,valid_until,meta,order_count,grand_total&limit=1`);
   const q = rows && rows[0];
   if (!q) throw new HttpError(404, 'Quote not found');
   if (q.status === 'approved' || q.status === 'ordered') return { ok: true, status: q.status };
@@ -272,6 +323,13 @@ async function actionApprove(client, body, actor) {
     body: { status: 'approved', approved_at: new Date().toISOString(), updated_by: `portal:${actor}`, meta },
     prefer: 'return=minimal',
   });
+  await notifyFR(
+    `APPROVED ${q.quote_code} · ${client.company || client.client_code} · $${r2(q.grand_total).toFixed(2)}`,
+    notifyHtml('Quote approved by the client', client, [
+      `Quote <b>${esc(q.quote_code)}</b> · ${q.order_count} order${q.order_count === 1 ? '' : 's'} · <b>$${r2(q.grand_total).toFixed(2)}</b>`,
+      `<p style="margin:10px 0 0;color:#475569;font-size:12px;">Approved in the portal by ${esc(actor)}. Next: create the orders from the Shipping Quoter.</p>`,
+    ], quoterLink(client.id, q.id), 'Create the orders'),
+  );
   return { ok: true, status: 'approved' };
 }
 

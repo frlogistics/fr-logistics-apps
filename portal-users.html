@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Portal Users · FR-Logistics</title>
+<!--
+  Portal Users — who can sign in to the client portal (fr-logistics.net/app)
+  for each client.
+    · Primary login  = fr_clients.portal_user (set at onboarding).
+    · Extra logins   = fr_clients.portal_users; the edge gate maps each one to
+      the client's primary login, so they see the same account.
+  Backend: /.netlify/functions/portal-provision
+    GET                                   → clients with their logins
+    POST {client_id, email}               → primary login (client without one)
+    POST {client_id, email, additional}   → extra login (creates the auth user)
+    POST {client_id, email, action:'remove'} → removes an extra login
+  The person then sets a password at fr-logistics.net/app/set-password.html.
+-->
+<style>
+:root{--navy:#0B2545;--line:#E2E8F0;--muted:#64748B;--bg:#F8FAFC;--green:#16A34A;--red:#DC2626;--ink:#0f172a}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.45 -apple-system,Segoe UI,Roboto,Arial,sans-serif;color:var(--ink);background:var(--bg)}
+header{background:var(--navy);color:#fff;padding:14px 20px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header h1{font-size:17px;margin:0}
+header .sub{font-size:12px;opacity:.8}
+main{max-width:1100px;margin:18px auto;padding:0 14px}
+.card{background:#fff;border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:14px}
+input{padding:7px 8px;border:1px solid #CBD5E1;border-radius:6px;font:inherit;font-size:13px}
+button{background:var(--navy);color:#fff;border:0;padding:7px 11px;border-radius:6px;cursor:pointer;font:inherit;font-weight:600;font-size:12.5px;white-space:nowrap}
+button.go{background:var(--green)}
+button.x{background:#fff;color:var(--red);border:1px solid #FCA5A5;padding:1px 7px;margin-left:4px}
+button:disabled{opacity:.5;cursor:not-allowed}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{text-align:left;font-size:11px;text-transform:uppercase;color:var(--muted);padding:8px;border-bottom:1px solid var(--line)}
+td{padding:8px;border-bottom:1px solid var(--line);vertical-align:top}
+.chip{display:inline-block;background:#F1F5F9;border:1px solid var(--line);border-radius:12px;padding:2px 8px;margin:2px 4px 2px 0;font-size:12px}
+.chip.p{background:#DCFCE7;border-color:#BBF7D0}
+.muted{color:var(--muted);font-size:12px}
+.msg{display:none;padding:9px 12px;border-radius:6px;margin-bottom:12px;font-size:13px;white-space:pre-line}
+.msg.on{display:block}.msg.ok{background:#DCFCE7;color:#166534}.msg.err{background:#FEE2E2;color:#991B1B}
+.addrow{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}
+.addrow input{flex:1;min-width:180px}
+</style>
+</head>
+<body>
+<header>
+  <h1>👥 Portal Users</h1>
+  <span class="sub">Who can sign in to fr-logistics.net/app for each client</span>
+  <input id="q" placeholder="Search client or email" style="margin-left:auto;min-width:220px">
+</header>
+<main>
+  <div id="msg" class="msg"></div>
+  <div class="card muted">
+    The <b>primary</b> login (green) is the client's main account. <b>Extra</b> logins see exactly the same account — use them for a
+    coordinator, accountant or second person. After adding someone, they set their own password at
+    <b>fr-logistics.net/app/set-password.html</b> → "Send reset link".
+  </div>
+  <div class="card" style="overflow-x:auto">
+    <table>
+      <thead><tr><th>Client</th><th>Logins</th><th style="width:44%">Add a login</th></tr></thead>
+      <tbody id="tb"><tr><td colspan="3" class="muted">Loading…</td></tr></tbody>
+    </table>
+  </div>
+</main>
+<script>
+(function () {
+  'use strict';
+  const API = '/.netlify/functions/portal-provision';
+  const $ = (id) => document.getElementById(id);
+  const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  let clients = [];
+
+  function msg(kind, text) { const m = $('msg'); m.className = 'msg on ' + kind; m.textContent = text; window.scrollTo({ top: 0, behavior: 'smooth' }); }
+
+  async function call(body) {
+    const r = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.ok) throw new Error(j.detail || j.error || ('HTTP ' + r.status));
+    return j;
+  }
+
+  async function load() {
+    try {
+      const r = await fetch(API);
+      const j = await r.json();
+      if (!r.ok || !j.ok) throw new Error(j.error || ('HTTP ' + r.status));
+      clients = j.clients || [];
+      render();
+    } catch (e) {
+      $('tb').innerHTML = '<tr><td colspan="3" class="muted">Could not load clients: ' + esc(e.message) + '</td></tr>';
+    }
+  }
+
+  function render() {
+    const q = $('q').value.trim().toLowerCase();
+    const list = clients.filter((c) => !q || [c.company, c.name, c.client_code, c.portal_user, ...(c.portal_users || [])]
+      .some((v) => String(v || '').toLowerCase().includes(q)));
+    if (!list.length) { $('tb').innerHTML = '<tr><td colspan="3" class="muted">No clients match.</td></tr>'; return; }
+    $('tb').innerHTML = list.map((c) => {
+      const extras = (c.portal_users || []).map((e) =>
+        `<span class="chip">${esc(e)}<button class="x" data-rm="${esc(e)}" data-id="${esc(c.id)}" title="Remove this login">×</button></span>`).join('');
+      const primary = c.portal_user ? `<span class="chip p">${esc(c.portal_user)} · primary</span>` : '<span class="muted">No portal login yet</span>';
+      const label = c.portal_user ? 'Add extra login' : 'Set primary login';
+      return `<tr>
+        <td><b>${esc(c.company || c.name || '—')}</b><div class="muted">${esc(c.client_code || '')}</div></td>
+        <td>${primary}${extras}</td>
+        <td><div class="addrow"><input type="email" placeholder="name@company.com" data-in="${esc(c.id)}">
+          <button class="go" data-add="${esc(c.id)}" data-extra="${c.portal_user ? '1' : ''}">${label}</button></div></td>
+      </tr>`;
+    }).join('');
+  }
+
+  $('tb').addEventListener('click', async (e) => {
+    const add = e.target.closest('[data-add]');
+    const rm = e.target.closest('[data-rm]');
+    if (add) {
+      const id = add.dataset.add;
+      const inp = document.querySelector(`[data-in="${CSS.escape(id)}"]`);
+      const email = inp.value.trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) { msg('err', 'Type a valid email.'); return; }
+      add.disabled = true;
+      try {
+        const j = await call({ client_id: id, email, additional: !!add.dataset.extra });
+        const c = clients.find((x) => x.id === id);
+        msg('ok', `${email} can now sign in to ${c ? (c.company || c.name) : 'the client'} portal` +
+          (j.auth_user === 'created' ? ' (new user created).' : ' (user already existed).') +
+          '\nNext: they open fr-logistics.net/app/set-password.html → "Send reset link" to choose a password.');
+        await load();
+      } catch (err) { msg('err', err.message); add.disabled = false; }
+    } else if (rm) {
+      const email = rm.dataset.rm;
+      if (!confirm(`Remove ${email} from this client's portal? They will stop seeing the account (within a minute).`)) return;
+      rm.disabled = true;
+      try { await call({ client_id: rm.dataset.id, email, action: 'remove' }); msg('ok', `${email} removed.`); await load(); }
+      catch (err) { msg('err', err.message); rm.disabled = false; }
+    }
+  });
+  $('q').addEventListener('input', render);
+  load();
+})();
+</script>
+</body>
+</html>

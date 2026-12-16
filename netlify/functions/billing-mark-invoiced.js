@@ -152,13 +152,27 @@ function autoInvoiceNumber(cadence, periodEnd, clientCode) {
 exports.handler = async (event) => {
   const cors = {
     'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization',
     'Content-Type': 'application/json'
   };
 
   if (event.httpMethod === 'OPTIONS') {
     return { statusCode: 200, headers: cors, body: '' };
+  }
+  // GET ?storage_lots=<client uuid> → the client's lots in daily-rate storage
+  // (client_storage_lots) that are not waived, so the billing UI only asks
+  // "does this invoice include storage?" for clients that have them.
+  if (event.httpMethod === 'GET') {
+    const cid = String((event.queryStringParameters || {}).storage_lots || '');
+    if (!/^[0-9a-f-]{36}$/i.test(cid)) return { statusCode: 400, headers: cors, body: JSON.stringify({ error: 'storage_lots must be a client uuid' }) };
+    try {
+      const lots = await sbSelect('client_storage_lots',
+        `?client_id=eq.${cid}&waived=eq.false&select=id,label,pallets,received_at,released_at,billed_through&order=received_at.asc`);
+      return { statusCode: 200, headers: cors, body: JSON.stringify({ ok: true, lots }) };
+    } catch (err) {
+      return { statusCode: 200, headers: cors, body: JSON.stringify({ ok: true, lots: [], warning: err.message }) };
+    }
   }
   if (event.httpMethod !== 'POST') {
     return { statusCode: 405, headers: cors, body: JSON.stringify({ error: 'Method not allowed' }) };
@@ -401,11 +415,30 @@ exports.handler = async (event) => {
       }
     }
 
+    // ── Step 6: Daily-rate storage billed through the period end ───────────
+    // Only when the operator confirmed in the UI that this invoice includes
+    // storage (storage_billed: true). Moves billed_through forward on every
+    // non-waived lot received by period_end, so the portal's "not yet billed"
+    // restarts from the next day. Never moves it backwards. Non-fatal.
+    let storageLotsMarked = 0;
+    if (body.storage_billed === true && clientId && !isLabelsOnly) {
+      try {
+        const lots = await sbPatch('client_storage_lots',
+          `client_id=eq.${clientId}&waived=eq.false&received_at=lte.${periodEnd}` +
+            `&and=(or(billed_through.is.null,billed_through.lt.${periodEnd}),or(released_at.is.null,released_at.gt.${periodStart}))`,
+          { billed_through: periodEnd, updated_at: new Date().toISOString() });
+        storageLotsMarked = Array.isArray(lots) ? lots.length : 0;
+      } catch (err) {
+        console.warn(`client_storage_lots mark failed: ${err.message}`);
+      }
+    }
+
     return {
       statusCode: 200,
       headers: cors,
       body: JSON.stringify({
         ok:                 true,
+        storage_lots_marked: storageLotsMarked,
         invoice_number:     run.invoice_number,
         billing_id:         run.id,
         invoice_scope:      invoiceScope,

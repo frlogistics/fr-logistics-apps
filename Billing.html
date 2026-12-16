@@ -2004,6 +2004,29 @@ async function markAsInvoiced() {
 
   if (!confirm(confirmMsg)) return;
 
+  // 2026-12-15: clients billed per pallet per day (client_storage_lots) —
+  // ask once whether this invoice covers that storage up to the period end,
+  // so the client portal's "not yet billed" restarts from the next day.
+  let storageBilled = false;
+  if (scope === 'full' && _client.id) {
+    try {
+      const sr = await fetch(`${MARK_API}?storage_lots=${encodeURIComponent(_client.id)}`);
+      const sj = await sr.json();
+      const open = (sj.lots || []).filter(l =>
+        l.received_at <= end && (!l.billed_through || l.billed_through < end) && (!l.released_at || l.released_at > start));
+      if (open.length) {
+        const pallets = open.reduce((n, l) => n + (+l.pallets || 0), 0);
+        storageBilled = confirm(
+          `Daily pallet storage\n\n` +
+          `${_client.displayName} has ${open.length} storage lot(s) · ${pallets} pallet(s) on daily rate:\n` +
+          open.map(l => `  · ${l.label} (billed through ${l.billed_through || 'never'})`).join('\n') +
+          `\n\nDoes invoice ${invNum} include that storage through ${fD(end)}?\n` +
+          `OK = yes, mark it billed through ${fD(end)} · Cancel = no, leave it pending`
+        );
+      }
+    } catch (e) { console.warn('storage lots check failed', e); }
+  }
+
   g('markInvoicedSpin').innerHTML = '<span class="spin"></span>';
 
   try {
@@ -2025,6 +2048,7 @@ async function markAsInvoiced() {
         shipstation_orders: shipstationOrders,
         return_ids:         _capturedReturnIds,
         service_log_ids:    serviceLogIds,
+        storage_billed:     storageBilled,
         invoice_scope:      scope
       })
     });
@@ -2056,6 +2080,7 @@ async function markAsInvoiced() {
       `Services Log entries closed: ${data.services_marked || 0}` +
         (serviceLogIds.length && (data.services_marked || 0) !== serviceLogIds.length
           ? ` of ${serviceLogIds.length} — CHECK services-log.html` : '') + `\n` +
+      (storageBilled ? `Storage lots billed through ${fD(end)}: ${data.storage_lots_marked || 0}\n` : '') +
       `Total billed: ${fc(data.total_usd)}`
     );
 

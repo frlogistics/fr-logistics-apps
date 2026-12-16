@@ -36,7 +36,7 @@ function corsHeaders(origin) {
   return {
     'Access-Control-Allow-Origin': allowed,
     'Access-Control-Allow-Headers': 'Content-Type',
-    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
     'Content-Type': 'application/json',
   };
 }
@@ -69,6 +69,18 @@ exports.handler = async (event) => {
   const headers = corsHeaders(origin);
 
   if (event.httpMethod === 'OPTIONS') return { statusCode: 204, headers, body: '' };
+  // GET → every client with its portal logins (staff app portal-users.html).
+  if (event.httpMethod === 'GET') {
+    if (!SUPABASE_URL || !SUPABASE_SERVICE_KEY) {
+      return { statusCode: 500, headers, body: JSON.stringify({ error: 'Server not configured' }) };
+    }
+    const r = await fetch(
+      `${SUPABASE_URL}/rest/v1/fr_clients?select=id,client_code,company,name,portal_user,portal_users&order=company.asc`,
+      { headers: sbHeaders() }
+    );
+    if (!r.ok) return { statusCode: 502, headers, body: JSON.stringify({ error: 'Client list failed', detail: await r.text() }) };
+    return { statusCode: 200, headers, body: JSON.stringify({ ok: true, clients: await r.json() }) };
+  }
   if (event.httpMethod !== 'POST') {
     return { statusCode: 405, headers, body: JSON.stringify({ error: 'Method not allowed' }) };
   }
@@ -84,6 +96,20 @@ exports.handler = async (event) => {
   const email = String(body.email || '').trim().toLowerCase();
 
   if (!clientId) return { statusCode: 400, headers, body: JSON.stringify({ error: 'Missing client_id' }) };
+
+  // remove → take an EXTRA login off the client. The auth user stays; with
+  // no client mapping it simply sees nothing. The primary login is not touched.
+  if (body.action === 'remove') {
+    const g = await fetch(`${SUPABASE_URL}/rest/v1/fr_clients?id=eq.${encodeURIComponent(clientId)}&select=portal_users`, { headers: sbHeaders() });
+    const rows = g.ok ? await g.json() : [];
+    if (!rows.length) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Client not found' }) };
+    const list = (rows[0].portal_users || []).filter((x) => String(x).toLowerCase() !== email);
+    const pr = await fetch(`${SUPABASE_URL}/rest/v1/fr_clients?id=eq.${encodeURIComponent(clientId)}`, {
+      method: 'PATCH', headers: sbHeaders({ Prefer: 'return=minimal' }), body: JSON.stringify({ portal_users: list }),
+    });
+    if (!pr.ok) return { statusCode: 502, headers, body: JSON.stringify({ error: 'Could not remove', detail: await pr.text() }) };
+    return { statusCode: 200, headers, body: JSON.stringify({ ok: true, removed: email, portal_users: list }) };
+  }
   if (!isEmail(email)) return { statusCode: 400, headers, body: JSON.stringify({ error: 'Invalid email' }) };
 
   try {
