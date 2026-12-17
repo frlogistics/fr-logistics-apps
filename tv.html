@@ -12,7 +12,8 @@
    FR-Logistics · Wall Board (tv.html)
    Pantalla partida para televisor Amazon Fire — NO es para PC ni móvil.
    Izquierda: sitio público fr-logistics.net en iframe.
-   Derecha : KPIs en vivo desde /.netlify/functions/dashboard-kpis
+   Derecha : tablero gráfico en vivo (v2, dic-2026) — occupancy-data,
+             dashboard-warehouse-stats y dashboard-kpis?area=operations
    ========================================================================= */
 
 :root{
@@ -38,11 +39,11 @@ body{
   background:var(--navy);
 }
 
-/* ---------- Rejilla principal 55 / 45 ---------- */
+/* ---------- Rejilla principal 44 / 56 ---------- */
 .board{
   height:100%;
   display:grid;
-  grid-template-columns:55fr 45fr;
+  grid-template-columns:44fr 56fr;
   gap:1.4vh;
 }
 
@@ -72,22 +73,22 @@ body{
   display:grid;
   grid-template-columns:1fr auto;
   grid-template-rows:1fr auto;
-  align-items:center; gap:0 4.5vh;
-  background:var(--navy-2); padding:6vh 5.5vh;
+  align-items:center; gap:0 3vh;
+  background:var(--navy-2); padding:5vh 4vh;
   border-left:0.6vh solid var(--orange);
 }
 .site .veil.hide{display:none}
 .veil .main{display:flex;flex-direction:column;gap:3.2vh}
-.veil .kicker{font-size:1.6vh;letter-spacing:0.22em;text-transform:uppercase;color:var(--orange);font-weight:500}
-.veil h2{font-size:6.2vh;font-weight:700;letter-spacing:-0.03em;line-height:0.98}
+.veil .kicker{font-size:1.45vh;letter-spacing:0.16em;white-space:nowrap;text-transform:uppercase;color:var(--orange);font-weight:500}
+.veil h2{white-space:nowrap;font-size:5.4vh;font-weight:700;letter-spacing:-0.03em;line-height:0.98}
 .veil h2 em{font-style:normal;color:var(--teal);display:block}
 .veil .svc{display:flex;flex-wrap:wrap;gap:1vh 1.2vh;max-width:32ch}
 .veil .svc span{
-  font-size:1.9vh;padding:0.8vh 1.6vh;border-radius:5vh;
+  font-size:1.75vh;padding:0.8vh 1.6vh;border-radius:5vh;
   border:0.15vh solid var(--navy-3);color:var(--ink-2);
 }
-.veil .stats{display:flex;gap:4.5vh;font-family:"DM Mono",monospace}
-.veil .stats b{display:block;font-size:4.4vh;font-weight:500;color:var(--ink);line-height:1}
+.veil .stats{display:flex;gap:3.2vh;white-space:nowrap;font-family:"DM Mono",monospace}
+.veil .stats b{display:block;font-size:3.8vh;font-weight:500;color:var(--ink);line-height:1}
 .veil .stats i{font-style:normal;font-size:1.5vh;color:var(--ink-2);letter-spacing:0.08em;text-transform:uppercase}
 .veil .foot{
   grid-column:1 / -1; align-self:end; padding-top:4vh;
@@ -96,7 +97,7 @@ body{
 .veil .foot b{color:var(--ink);font-weight:500}
 
 /* El QR: módulos navy sobre blanco, que es lo que toda cámara lee sin dudar */
-.qr{display:flex;flex-direction:column;align-items:center;gap:1.6vh;width:26vh}
+.qr{display:flex;flex-direction:column;align-items:center;gap:1.6vh;width:22vh}
 .qr .plate{
   background:#fff; border-radius:1.6vh; padding:2vh;
   width:100%; line-height:0;
@@ -110,69 +111,120 @@ body{
   font-family:"DM Mono",monospace;font-size:1.5vh;color:var(--orange);
 }
 
-/* ---------- Panel derecho: los KPIs ---------- */
-.kpis{
-  display:flex; flex-direction:column; gap:1.4vh;
-  min-height:0;
-}
+/* ---------- Panel derecho: tablero gráfico (v2, dic-2026) ---------- */
+.kpis{display:flex;flex-direction:column;gap:1.3vh;min-height:0}
 
-/* Cabecera */
 .head{
   display:flex; align-items:center; gap:1.6vh;
   padding:0 0 0 1.6vh;
-  border-left:0.6vh solid var(--orange);   /* el rail del deck */
+  border-left:0.6vh solid var(--orange);
 }
-.head .brand{
-  font-weight:700; font-size:2.5vh; letter-spacing:-0.02em; line-height:1.15;
-}
+.head .brand{font-weight:700;font-size:2.5vh;letter-spacing:-0.02em;line-height:1.15}
 .head .brand span{display:block;color:var(--ink-2);font-weight:400;font-size:1.5vh;letter-spacing:0.14em;text-transform:uppercase}
-.head .clock{
-  margin-left:auto; text-align:right;
-  font-family:"DM Mono",monospace;
-}
+.head .clock{margin-left:auto;text-align:right;font-family:"DM Mono",monospace}
 .clock .t{font-size:3.2vh;font-weight:500;line-height:1}
 .clock .d{font-size:1.4vh;color:var(--ink-2);margin-top:0.4vh}
 
-/* Nombre de la vista + estado de datos */
-.viewbar{display:flex;align-items:center;gap:1.2vh}
-.viewbar h1{font-size:2.2vh;font-weight:500;letter-spacing:0.16em;text-transform:uppercase;color:var(--ink-2)}
-.dot{width:1.1vh;height:1.1vh;border-radius:50%;background:var(--green);flex:none}
+.statusbar{display:flex;align-items:center;gap:1.2vh}
+.statusbar h1{font-size:1.8vh;font-weight:500;letter-spacing:0.16em;text-transform:uppercase;color:var(--ink-2)}
+.dot{width:1.1vh;height:1.1vh;border-radius:50%;background:var(--green);flex:none;animation:pulse 2.4s ease-in-out infinite}
 .dot.stale{background:var(--orange)}
-.dot.dead{background:var(--red)}
-.viewbar .sync{margin-left:auto;font-family:"DM Mono",monospace;font-size:1.4vh;color:var(--ink-2)}
+.dot.dead{background:var(--red);animation:none}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+.statusbar .sync{margin-left:auto;font-family:"DM Mono",monospace;font-size:1.4vh;color:var(--ink-2)}
 
-/* Tarjetas */
-.cards{display:flex;flex-direction:column;gap:1.4vh;flex:1;min-height:0}
-.card{
-  flex:1; min-height:0;
+/* Fila 1: los 4 números del día */
+.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:1.2vh;flex:none}
+.tile{
   background:var(--navy-2);
   border:0.15vh solid var(--navy-3);
-  border-left:0.6vh solid var(--accent,var(--teal));
+  border-top:0.5vh solid var(--accent);
   border-radius:1.2vh;
-  padding:2.2vh 2.6vh;
-  display:flex; flex-direction:column; justify-content:center;
+  padding:1.4vh 1.6vh 1.5vh;
+  min-width:0;
 }
-.card .label{
-  font-size:1.7vh; font-weight:500; letter-spacing:0.14em; text-transform:uppercase;
-  color:var(--ink-2); margin-bottom:0.8vh;
-}
-.card .value{
-  font-size:9.5vh; font-weight:700; line-height:0.9; letter-spacing:-0.04em;
-  color:var(--accent,var(--teal));
-  font-variant-numeric:tabular-nums;
-}
-.card .value .u{font-size:4.2vh;font-weight:500;margin-left:0.4vh}
-.card .sub{
-  margin-top:1.2vh; font-family:"DM Mono",monospace;
-  font-size:1.8vh; color:var(--ink-2);
-}
-.card.wide .value{font-size:7.5vh}
+.tile .l{font-size:1.35vh;font-weight:500;letter-spacing:0.12em;text-transform:uppercase;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tile .v{font-size:6.4vh;font-weight:700;line-height:1;letter-spacing:-0.04em;color:var(--accent);margin-top:0.6vh;font-variant-numeric:tabular-nums}
+.tile .s{font-family:"DM Mono",monospace;font-size:1.35vh;color:var(--ink-2);margin-top:0.5vh;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tile.alert{background:#3A1F2E;border-color:var(--red)}
 
-/* Barra de rotación: se llena mientras dura la vista */
-.rail{height:0.6vh;background:var(--navy-3);border-radius:1vh;overflow:hidden;flex:none}
-.rail i{display:block;height:100%;width:0;background:var(--orange)}
+/* Paneles */
+.row{display:grid;gap:1.2vh;min-height:0}
+.row.r1{grid-template-columns:46fr 54fr;flex:1.25}
+.row.r2{grid-template-columns:57fr 43fr;flex:0.75}
+.panel{
+  background:var(--navy-2);
+  border:0.15vh solid var(--navy-3);
+  border-radius:1.2vh;
+  padding:1.6vh 1.9vh;
+  display:flex; flex-direction:column; min-height:0; min-width:0;
+}
+.ph{display:flex;align-items:baseline;gap:1vh;margin-bottom:1.1vh}
+.ph h3{font-size:1.5vh;font-weight:500;letter-spacing:0.14em;text-transform:uppercase;color:var(--ink-2)}
+.ph .lg{margin-left:auto;font-size:1.35vh;color:var(--ink-2);display:flex;gap:1.4vh}
+.sw{display:inline-block;width:1.2vh;height:1.2vh;border-radius:0.3vh;margin-right:0.5vh;vertical-align:-0.1vh}
 
-@media (prefers-reduced-motion:reduce){ .rail i{transition:none !important} }
+/* Anillo de ocupación */
+.ringwrap{display:flex;align-items:center;gap:2.2vh;flex:1;min-height:0}
+.ring{position:relative;width:21vh;height:21vh;flex:none}
+.ring svg{width:100%;height:100%;display:block;transform:rotate(-90deg)}
+.ring circle{fill:none}
+.ring .trk{stroke:var(--navy-3)}
+.ring .arc{stroke-linecap:round;transition:stroke-dasharray 1.6s cubic-bezier(.2,.8,.2,1)}
+.ring .ctr{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+.ring .ctr b{font-size:4.6vh;font-weight:700;letter-spacing:-0.04em;line-height:1;color:var(--teal)}
+.ring .ctr i{font-style:normal;font-size:1.25vh;letter-spacing:0.12em;text-transform:uppercase;color:var(--ink-2);margin-top:0.4vh}
+.ringside{flex:1;min-width:0;display:flex;flex-direction:column;gap:0.8vh}
+.legend2{font-size:1.5vh;color:var(--ink-2);line-height:1.6}
+.kv{font-size:1.6vh;color:var(--ink-2);line-height:1.35}
+.kv b{display:block;font-size:5vh;line-height:1;font-weight:700;color:var(--ink);letter-spacing:-0.02em}
+.kv b.blue{color:var(--blue)}
+.zones{display:flex;flex-direction:column;gap:1vh;margin-top:1.4vh;flex:none}
+.zone{display:grid;grid-template-columns:8vh minmax(0,1fr) 7vh;align-items:center;gap:0.9vh;font-size:1.35vh;color:var(--ink-2)}
+.zone .bar{height:1.1vh;background:var(--navy-3);border-radius:1vh;overflow:hidden}
+.zone .bar i{display:block;height:100%;width:0;background:var(--teal);border-radius:1vh;transition:width 1.4s ease-out}
+.zone .bar i.hot{background:var(--orange)}
+.zone .bar i.over{background:var(--red)}
+.zone .n{font-family:"DM Mono",monospace;text-align:right;color:var(--ink)}
+
+/* Barras de 30 días */
+.chart{flex:1;min-height:0;position:relative}
+.chart svg{position:absolute;inset:0;width:100%;height:100%;display:block}
+.chart .grid{stroke:var(--navy-3);stroke-width:0.4;vector-effect:non-scaling-stroke}
+.chart .bi{fill:var(--green)}
+.chart .bo{fill:var(--blue)}
+.chart .old{opacity:.72}
+.xax{display:flex;justify-content:space-between;font-family:"DM Mono",monospace;font-size:1.25vh;color:var(--ink-2);margin-top:0.7vh}
+.xax span:last-child{color:var(--orange)}
+.cfoot{font-family:"DM Mono",monospace;font-size:1.4vh;color:var(--ink-2);margin-top:0.6vh}
+.cfoot b{color:var(--ink);font-weight:500}
+
+/* Flujo dropship */
+.flow{display:flex;align-items:stretch;gap:0.6vh;flex:1;min-height:0}
+.step{
+  flex:1;min-width:0;background:var(--navy-3);border-radius:1vh;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0.3vh;
+}
+.step b{font-size:4.6vh;font-weight:700;line-height:1;letter-spacing:-0.03em;font-variant-numeric:tabular-nums}
+.step i{font-style:normal;font-size:1.2vh;letter-spacing:0.06em;text-transform:uppercase;color:var(--ink-2);white-space:nowrap}
+.step.busy b{color:var(--orange)}
+.step.done{background:var(--green)}
+.step.done i{color:#E6F6EA}
+.arrow{align-self:center;font-size:2.6vh;color:var(--ink-2);flex:none}
+.flowfoot{font-family:"DM Mono",monospace;font-size:1.35vh;color:var(--ink-2);margin-top:0.8vh}
+.flowfoot .bad{color:var(--red)}
+
+/* Mezcla de inbound */
+.stack{display:flex;height:3.4vh;border-radius:0.8vh;overflow:hidden;background:var(--navy-3);flex:none}
+.stack i{display:block;height:100%;width:0;transition:width 1.4s ease-out}
+.mixleg{display:grid;grid-template-columns:1fr 1fr;gap:1vh 1.6vh;margin-top:1.4vh}
+.mixleg div{font-size:1.35vh;color:var(--ink-2);white-space:nowrap}
+.mixleg b{display:block;font-size:2.8vh;font-weight:700;color:var(--ink);letter-spacing:-0.02em;margin-top:0.2vh}
+
+@media (prefers-reduced-motion:reduce){
+  .ring .arc,.zone .bar i,.stack i{transition:none}
+  .dot{animation:none}
+}
 </style>
 </head>
 <body>
@@ -218,7 +270,8 @@ body{
     </div>
   </div>
 
-  <!-- ============ DERECHA · los KPIs ============ -->
+
+  <!-- ============ DERECHA · tablero gráfico ============ -->
   <div class="kpis">
 
     <div class="head">
@@ -229,15 +282,101 @@ body{
       </div>
     </div>
 
-    <div class="viewbar">
+    <div class="statusbar">
       <span class="dot" id="dot"></span>
-      <h1 id="viewName">Loading</h1>
-      <span class="sync" id="sync">—</span>
+      <h1>Live operations</h1>
+      <span class="sync" id="sync">loading…</span>
     </div>
 
-    <div class="cards" id="cards"></div>
+    <!-- Fila 1 · números del día -->
+    <div class="tiles">
+      <div class="tile" style="--accent:var(--green)">
+        <div class="l">Inbound today</div>
+        <div class="v" id="tInToday">—</div>
+        <div class="s" id="tInWeek">&nbsp;</div>
+      </div>
+      <div class="tile" style="--accent:var(--blue)">
+        <div class="l">Outbound today</div>
+        <div class="v" id="tOutToday">—</div>
+        <div class="s" id="tOutWeek">&nbsp;</div>
+      </div>
+      <div class="tile" style="--accent:var(--orange)">
+        <div class="l">To ship</div>
+        <div class="v" id="tPending">—</div>
+        <div class="s">awaiting shipment</div>
+      </div>
+      <div class="tile" id="tileExc" style="--accent:var(--red)">
+        <div class="l">Exceptions</div>
+        <div class="v" id="tExc">—</div>
+        <div class="s" id="tOrph">&nbsp;</div>
+      </div>
+    </div>
 
-    <div class="rail"><i id="rail"></i></div>
+    <!-- Fila 2 · ocupación + 30 días -->
+    <div class="row r1">
+      <div class="panel">
+        <div class="ph"><h3>Warehouse occupancy</h3></div>
+        <div class="ringwrap">
+          <div class="ring">
+            <svg viewBox="0 0 120 120">
+              <circle class="trk" cx="60" cy="60" r="52" stroke-width="11"/>
+              <circle class="arc" id="arcOcc" cx="60" cy="60" r="52" stroke-width="11" pathLength="100" stroke="var(--teal)" stroke-dasharray="0 100"/>
+              <circle class="trk" cx="60" cy="60" r="37" stroke-width="7"/>
+              <circle class="arc" id="arcUtil" cx="60" cy="60" r="37" stroke-width="7" pathLength="100" stroke="var(--blue)" stroke-dasharray="0 100"/>
+            </svg>
+            <div class="ctr"><b id="occPct">—</b><i>volume</i></div>
+          </div>
+          <div class="ringside">
+            <div class="kv"><b class="blue" id="utilPct">—</b>positions in use</div>
+            <div class="legend2" id="utilSub">&nbsp;</div>
+          </div>
+        </div>
+        <div class="zones" id="zones"></div>
+      </div>
+
+      <div class="panel">
+        <div class="ph">
+          <h3>Last 30 days</h3>
+          <div class="lg">
+            <span><i class="sw" style="background:var(--green)"></i>Inbound</span>
+            <span><i class="sw" style="background:var(--blue)"></i>Outbound</span>
+          </div>
+        </div>
+        <div class="chart">
+          <svg viewBox="0 0 300 100" preserveAspectRatio="none" id="bars">
+            <line class="grid" x1="0" y1="8" x2="300" y2="8"/>
+            <line class="grid" x1="0" y1="54" x2="300" y2="54"/>
+            <line class="grid" x1="0" y1="100" x2="300" y2="100"/>
+            <g id="barsG"></g>
+          </svg>
+        </div>
+        <div class="xax" id="xax"><span>&nbsp;</span><span>&nbsp;</span><span>Today</span></div>
+        <div class="cfoot" id="cfoot">&nbsp;</div>
+      </div>
+    </div>
+
+    <!-- Fila 3 · flujo dropship + mezcla de inbound -->
+    <div class="row r2">
+      <div class="panel">
+        <div class="ph"><h3>Dropship flow</h3></div>
+        <div class="flow">
+          <div class="step" id="sPend"><b>—</b><i>Pending</i></div>
+          <span class="arrow">›</span>
+          <div class="step" id="sRecv"><b>—</b><i>Received</i></div>
+          <span class="arrow">›</span>
+          <div class="step" id="sLab"><b>—</b><i>Labeled</i></div>
+          <span class="arrow">›</span>
+          <div class="step done" id="sShip"><b>—</b><i>Shipped 30d</i></div>
+        </div>
+        <div class="flowfoot" id="flowFoot">&nbsp;</div>
+      </div>
+
+      <div class="panel">
+        <div class="ph"><h3>Inbound mix · 30d</h3></div>
+        <div class="stack" id="stack"></div>
+        <div class="mixleg" id="mixLeg"></div>
+      </div>
+    </div>
 
   </div>
 </div>
@@ -250,104 +389,53 @@ body{
    Lo único que deberías tocar está en este bloque.
    ============================================================ */
 var CFG = {
-  API:       "/.netlify/functions/dashboard-kpis",  // misma función del dashboard
-  SITE:      "https://fr-logistics.net/",           // panel izquierdo
-  TOKEN:     "",                                    // si algún día proteges la función: "?tv=xxxx"
-  ROTATE_MS: 20000,                                 // cada cuánto cambia de vista
-  REFRESH_MS:180000,                                // cada cuánto vuelve a pedir datos (3 min)
-  RELOAD_MS: 6*60*60*1000,                          // recarga completa cada 6h (higiene del Fire TV)
-  TZ:        "America/New_York"
+  SITE:       "https://fr-logistics.net/",   // panel izquierdo
+  TOKEN:      "",                            // si algún día proteges las funciones: "tv=xxxx"
+  REFRESH_MS: 180000,                        // cada cuánto vuelve a pedir datos (3 min)
+  RELOAD_MS:  6*60*60*1000,                  // recarga completa cada 6h (higiene del Fire TV)
+  TZ:         "America/New_York"
 };
 
-/* ======================= VISTAS =======================
-   Cada vista = un área de dashboard-kpis + sus tarjetas.
-   'keys' son nombres de campo que se buscan en el JSON a cualquier
-   profundidad, en orden, y gana el primero que aparezca. Así la
-   página no se rompe si la función cambia de forma.
-   ====================================================== */
-var VIEWS = [
-  {
-    name: "Warehouse",
-    // Se prueban en orden hasta que una traiga los campos. La ganadora se
-    // imprime en consola como [wall-board] OK para poder fijarla despues.
-    sources: [
-      "/.netlify/functions/dashboard-warehouse-stats",
-      "/.netlify/functions/occupancy-data",
-      "/.netlify/functions/dashboard-kpis?area=warehouse",
-      "/.netlify/functions/dashboard-kpis?area=all"
-    ],
-    cards: [
-      { label:"Global Occupancy", accent:"var(--teal)", unit:"%",
-        keys:["occupancy_pct"],
-        sub: function(d){
-          var a = num(d,["occupied_cuft"]), b = num(d,["effective_cuft"]);
-          return a===null||b===null ? "" : fmt(a)+" / "+fmt(b)+" ft³ effective";
-        }},
-      { label:"Position Utilization", accent:"var(--blue)", unit:"%",
-        keys:["utilization_pct"],
-        sub: function(d){
-          var o = num(d,["occupied_positions"]), t = num(d,["storage_positions"]);
-          return o===null||t===null ? "" : fmt(o)+" / "+fmt(t)+" in use · "+fmt(t-o)+" free";
-        }}
-    ]
-  },
-  {
-    name: "Operations",
-    sources: [
-      "/.netlify/functions/dashboard-kpis?area=operations",
-      "/.netlify/functions/dashboard-kpis?area=all",
-      "/.netlify/functions/dashboard-dropship-stats"
-    ],
-    cards: [
-      { label:"ShipStation Pending", accent:"var(--red)",
-        keys:["pending","awaiting_shipment","pending_orders"],
-        sub: function(){ return "awaiting shipment"; }},
-      { label:"Inbound · 30d", accent:"var(--green)",
-        keys:["inbound_30d","inbound","inbound_count"],
-        sub: function(d){
-          var o = num(d,["outbound_30d","outbound","outbound_count"]);
-          return o===null ? "receipts" : "receipts · "+fmt(o)+" outbound";
-        }}
-    ]
-  }
+/* Tres fuentes, una por bloque. Si una falla, solo ese bloque queda en "—". */
+var SRC = {
+  occ: "/.netlify/functions/occupancy-data",              // anillo + zonas
+  wh:  "/.netlify/functions/dashboard-warehouse-stats",   // hoy / semana / 30 días
+  ops: "/.netlify/functions/dashboard-kpis?area=operations" // dropship, mix inbound, ShipStation
+};
+
+/* Zonas que se muestran bajo el anillo (en este orden) */
+var ZONES = [
+  { code:"RACK_A", name:"Rack A" },
+  { code:"RACK_B", name:"Rack B" },
+  { code:"BINS",   name:"Bins"   }
 ];
 
 /* ======================= UTILIDADES ======================= */
 var $ = function(id){ return document.getElementById(id); };
+var MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
 
-// Busca una clave por nombre en cualquier nivel del JSON. Prefiere la fila
-// GLOBAL cuando el objeto trae zonas.
-function deepFind(obj, key, depth){
-  depth = depth || 0;
-  if(obj === null || typeof obj !== "object" || depth > 6) return null;
-  if(Object.prototype.hasOwnProperty.call(obj, key)){
-    var v = obj[key];
-    if(typeof v === "number") return v;
-    if(typeof v === "string" && v !== "" && !isNaN(Number(v))) return Number(v);
-  }
-  // Prioriza la entrada GLOBAL / total si existe
-  var order = [], k;
-  for(k in obj){ if(!Object.prototype.hasOwnProperty.call(obj,k)) continue;
-    var isG = /^(global|total|all|summary)$/i.test(k) ||
-              (obj[k] && obj[k].zone && /^global$/i.test(String(obj[k].zone)));
-    order[isG ? "unshift" : "push"](k);
-  }
-  for(var i=0;i<order.length;i++){
-    var r = deepFind(obj[order[i]], key, depth+1);
-    if(r !== null) return r;
-  }
+function isNum(n){ return typeof n === "number" && !isNaN(n); }
+function toNum(v){
+  if(isNum(v)) return v;
+  if(typeof v === "string" && v !== "" && !isNaN(Number(v))) return Number(v);
   return null;
 }
-function num(data, keys){
-  for(var i=0;i<keys.length;i++){
-    var v = deepFind(data, keys[i]);
-    if(v !== null) return v;
-  }
-  return null;
+function fmt(n, dec){
+  n = toNum(n);
+  if(n === null) return "—";
+  return n.toLocaleString("en-US",{maximumFractionDigits: dec === undefined ? 0 : dec});
 }
-function fmt(n){
-  if(n === null || isNaN(n)) return "—";
-  return Number(n).toLocaleString("en-US",{maximumFractionDigits:1});
+function pct(n){ n = toNum(n); return n === null ? "—" : fmt(n, 0) + "%"; }
+function clamp(n){ n = toNum(n) || 0; return Math.max(0, Math.min(100, n)); }
+function setTxt(id, v){ $(id).textContent = v; }
+function shortDate(iso){
+  var p = String(iso || "").split("-");
+  if(p.length < 3) return "";
+  return MONTHS[Number(p[1]) - 1] + " " + Number(p[2]);
+}
+function withToken(url){
+  if(!CFG.TOKEN) return url;
+  return url + (url.indexOf("?") === -1 ? "?" : "&") + CFG.TOKEN.replace(/^[?&]/,"");
 }
 
 /* ======================= RELOJ ======================= */
@@ -359,113 +447,197 @@ function tick(){
     {timeZone:CFG.TZ, weekday:"long", month:"short", day:"numeric"}).toUpperCase() + " · ET";
 }
 
-/* ======================= DATOS ======================= */
-var store = {};          // area -> json
-var lastOk = 0;          // timestamp del último fetch bueno
+/* ======================= RENDER POR BLOQUE ======================= */
 
-// Prueba las fuentes de una vista en orden y se queda con la primera que
-// devuelva JSON con al menos un campo utilizable. Asi no hay que saber de
-// antemano cual funcion sirve cada metrica.
-function withToken(url){
-  if(!CFG.TOKEN) return url;
-  return url + (url.indexOf("?") === -1 ? "?" : "&") + CFG.TOKEN.replace(/^[?&]/,"");
+function renderOcc(d){
+  var rows = (d && d.summary) || [], g = null, byZone = {}, i;
+  for(i = 0; i < rows.length; i++){
+    byZone[rows[i].zone] = rows[i];
+    if(/^global$/i.test(rows[i].zone)) g = rows[i];
+  }
+  if(!g) throw new Error("no GLOBAL row");
+
+  var occ = toNum(g.occupancy_pct), util = toNum(g.utilization_pct);
+  $("arcOcc").setAttribute("stroke-dasharray", clamp(occ) + " 100");
+  $("arcUtil").setAttribute("stroke-dasharray", clamp(util) + " 100");
+  setTxt("occPct", pct(occ));
+  setTxt("utilPct", pct(util));
+  var op = toNum(g.occupied_positions), sp = toNum(g.storage_positions);
+  setTxt("utilSub", (op !== null && sp !== null)
+    ? fmt(op) + " / " + fmt(sp) + " · " + fmt(sp - op) + " free"
+    : "");
+
+  var html = "";
+  for(i = 0; i < ZONES.length; i++){
+    var z = byZone[ZONES[i].code];
+    if(!z || !toNum(z.storage_positions)) continue;
+    var p = toNum(z.occupancy_pct);
+    var cls = p === null ? "" : p > 100 ? "over" : p >= 80 ? "hot" : "";
+    html += '<div class="zone"><span>' + ZONES[i].name + '</span>' +
+            '<div class="bar"><i class="' + cls + '" data-w="' + clamp(p) + '"></i></div>' +
+            '<span class="n">' + pct(p) + '</span></div>';
+  }
+  $("zones").innerHTML = html;
+  grow($("zones"));
 }
 
-function tryChain(v, i){
-  if(i >= v.sources.length){
-    console.warn("[wall-board] " + v.name + ": ninguna fuente sirvio");
-    return Promise.resolve(false);
+function renderWh(d){
+  if(!d || !d.today) throw new Error("no today block");
+  setTxt("tInToday",  fmt(d.today.inbound));
+  setTxt("tOutToday", fmt(d.today.outbound));
+  if(d.this_week){
+    setTxt("tInWeek",  fmt(d.this_week.inbound)  + " last 7 days");
+    setTxt("tOutWeek", fmt(d.this_week.outbound) + " last 7 days");
   }
-  var url = v.sources[i];
+
+  var v = d.volume_30d || [], max = 1, sumIn = 0, sumOut = 0, i;
+  for(i = 0; i < v.length; i++){
+    var a = toNum(v[i].inbound) || 0, b = toNum(v[i].outbound) || 0;
+    max = Math.max(max, a, b); sumIn += a; sumOut += b;
+  }
+  var n = v.length || 1, slot = 300 / n, bw = slot * 0.38, svg = "";
+  for(i = 0; i < v.length; i++){
+    var hi = (toNum(v[i].inbound)  || 0) / max * 92;
+    var ho = (toNum(v[i].outbound) || 0) / max * 92;
+    var old = i < v.length - 1 ? ' old' : '';
+    var x = i * slot + slot * 0.1;
+    svg += '<rect class="bi' + old + '" x="' + x.toFixed(2) + '" y="' + (100 - hi).toFixed(2) +
+           '" width="' + bw.toFixed(2) + '" height="' + hi.toFixed(2) + '"/>';
+    svg += '<rect class="bo' + old + '" x="' + (x + bw).toFixed(2) + '" y="' + (100 - ho).toFixed(2) +
+           '" width="' + bw.toFixed(2) + '" height="' + ho.toFixed(2) + '"/>';
+  }
+  $("barsG").innerHTML = svg;
+
+  if(v.length){
+    $("xax").innerHTML = '<span>' + shortDate(v[0].date) + '</span>' +
+                         '<span>' + shortDate(v[Math.floor(v.length / 2)].date) + '</span>' +
+                         '<span>Today</span>';
+  }
+  $("cfoot").innerHTML = '<b>' + fmt(sumIn) + '</b> in · <b>' + fmt(sumOut) +
+                         '</b> out · peak ' + fmt(max) + '/day';
+}
+
+function renderOps(j){
+  var d = (j && j.data) || {}, sm = d.status_machine, io = d.inbound_outbound, ss = d.shipstation;
+  if(!sm && !io) throw new Error("no operations data");
+
+  // Tarjetas: por despachar + excepciones
+  setTxt("tPending", (ss && !ss.error) ? fmt(ss.pending_total) : "—");
+  if(sm){
+    var exc = toNum(sm.ds_exception), orph = toNum(sm.ds_orphan);
+    setTxt("tExc", fmt(exc));
+    setTxt("tOrph", orph ? "+" + fmt(orph) + " orphan" + (orph === 1 ? "" : "s") : "no orphans");
+    $("tileExc").className = "tile" + ((exc || 0) + (orph || 0) > 0 ? " alert" : "");
+
+    // Flujo dropship
+    step("sPend", sm.ds_pending);
+    step("sRecv", sm.ds_received);
+    step("sLab",  sm.ds_labeled);
+    $("sShip").querySelector("b").textContent = fmt(sm.ds_shipped_30d);
+    var open = (toNum(sm.ds_pending) || 0) + (toNum(sm.ds_received) || 0) + (toNum(sm.ds_labeled) || 0);
+    $("flowFoot").innerHTML = fmt(open) + " open in the flow" +
+      ((exc || orph) ? ' · <span class="bad">' + fmt((exc || 0) + (orph || 0)) + ' need attention</span>' : ' · all clear');
+  }
+
+  // Mezcla de inbound
+  if(io){
+    var parts = [
+      { name:"Dropship", v:toNum(io.inbound_dropship), c:"var(--teal)"   },
+      { name:"RMA",      v:toNum(io.rma_returns),      c:"var(--orange)" },
+      { name:"General",  v:toNum(io.inbound_general),  c:"var(--blue)"   },
+      { name:"Prep",     v:toNum(io.prep_service),     c:"var(--ink-2)"  }
+    ];
+    var tot = 0, k;
+    for(k = 0; k < parts.length; k++) tot += parts[k].v || 0;
+    var bar = "", leg = "";
+    for(k = 0; k < parts.length; k++){
+      var w = tot ? (parts[k].v || 0) / tot * 100 : 0;
+      bar += '<i style="background:' + parts[k].c + '" data-w="' + w.toFixed(2) + '"></i>';
+      leg += '<div><i class="sw" style="background:' + parts[k].c + '"></i>' + parts[k].name +
+             '<b>' + fmt(parts[k].v) + '</b></div>';
+    }
+    $("stack").innerHTML = bar;
+    $("mixLeg").innerHTML = leg;
+    grow($("stack"));
+  }
+}
+
+function step(id, v){
+  var el = $(id), n = toNum(v);
+  el.querySelector("b").textContent = fmt(n);
+  el.className = "step" + (n ? " busy" : "");
+}
+
+// Anima las barras desde 0 hasta su valor (la transición está en el CSS)
+function grow(root){
+  var els = root.querySelectorAll("[data-w]");
+  setTimeout(function(){
+    for(var i = 0; i < els.length; i++) els[i].style.width = els[i].getAttribute("data-w") + "%";
+  }, 60);
+}
+
+/* ======================= DATOS ======================= */
+var RENDER = { occ: renderOcc, wh: renderWh, ops: renderOps };
+var lastOk = { occ: 0, wh: 0, ops: 0 };
+
+function fetchJSON(url){
   return fetch(withToken(url), {cache:"no-store"})
     .then(function(r){
       if(!r.ok) throw new Error("HTTP " + r.status);
-      return r.text();                    // texto primero: si no es JSON, no revienta
+      return r.text();
     })
     .then(function(t){
-      var j;
-      try { j = JSON.parse(t); }
+      try { return JSON.parse(t); }
       catch(e){ throw new Error("non-JSON response"); }
-      var usable = v.cards.some(function(c){ return num(j, c.keys) !== null; });
-      if(!usable) throw new Error("no usable fields");
-      store[v.name] = j;
-      console.log("[wall-board] OK " + v.name + " <- " + url);
-      return true;
+    });
+}
+
+function loadOne(key){
+  return fetchJSON(SRC[key])
+    .then(function(j){
+      RENDER[key](j);
+      lastOk[key] = Date.now();
+      console.log("[wall-board] OK " + key + " <- " + SRC[key]);
     })
     .catch(function(e){
-      console.warn("[wall-board] " + v.name + " x " + url + " : " + e.message);
-      return tryChain(v, i + 1);
+      console.warn("[wall-board] " + key + " x " + SRC[key] + " : " + e.message);
     });
 }
 
 function load(){
-  var pending = VIEWS.length, anyOk = false;
-  VIEWS.forEach(function(v){
-    tryChain(v, 0).then(function(ok){
-      if(ok) anyOk = true;
-      if(--pending === 0){
-        if(anyOk) lastOk = Date.now();
-        health(); render();
-      }
-    });
-  });
+  Promise.all([loadOne("occ"), loadOne("wh"), loadOne("ops")]).then(health);
 }
 
 function health(){
-  var dot = $("dot"), age = lastOk ? Date.now() - lastOk : Infinity;
-  dot.className = "dot" + (age > 15*60*1000 ? " dead" : age > 6*60*1000 ? " stale" : "");
-  $("sync").textContent = lastOk
-    ? "updated " + Math.max(0, Math.round(age/60000)) + " min ago"
-    : "no data from dashboard-kpis";
+  var now = Date.now(), oldest = 0, newest = 0, k;
+  for(k in lastOk){
+    if(!Object.prototype.hasOwnProperty.call(lastOk, k)) continue;
+    var age = lastOk[k] ? now - lastOk[k] : Infinity;
+    oldest = Math.max(oldest, age);
+    if(lastOk[k]) newest = Math.max(newest, lastOk[k]);
+  }
+  var dot = $("dot");
+  dot.className = "dot" + (!newest || now - newest > 15*60*1000 ? " dead"
+                         : oldest > 6*60*1000 ? " stale" : "");
+  setTxt("sync", newest
+    ? "updated " + Math.max(0, Math.round((now - newest) / 60000)) + " min ago"
+    : "no data");
 }
-
-/* ======================= RENDER ======================= */
-var idx = 0;
-
-function render(){
-  var v = VIEWS[idx], data = store[v.name];
-  $("viewName").textContent = v.name;
-
-  var html = "";
-  v.cards.forEach(function(c){
-    var value = data ? num(data, c.keys) : null;
-    var sub   = (data && value !== null && c.sub) ? c.sub(data) : "";
-    html +=
-      '<div class="card' + (c.unit ? '' : ' wide') + '" style="--accent:' + c.accent + '">' +
-        '<div class="label">' + c.label + '</div>' +
-        '<div class="value">' + (value === null ? "—" : fmt(value)) +
-          (c.unit && value !== null ? '<span class="u">' + c.unit + '</span>' : '') +
-        '</div>' +
-        (sub ? '<div class="sub">' + sub + '</div>' : '') +
-      '</div>';
-  });
-  $("cards").innerHTML = html;
-
-  // reinicia la barra de rotación
-  var rail = $("rail");
-  rail.style.transition = "none"; rail.style.width = "0";
-  void rail.offsetWidth;
-  rail.style.transition = "width " + CFG.ROTATE_MS + "ms linear";
-  rail.style.width = "100%";
-}
-
-function rotate(){ idx = (idx + 1) % VIEWS.length; render(); }
 
 /* ======================= IFRAME DEL SITIO ======================= */
 function mountSite(){
   if(!CFG.SITE){ return; }              // deja el panel de marca y ya
   var f = $("siteFrame");
   f.onload = function(){
-    // Un frame bloqueado por X-Frame-Options / CSP queda en about:blank, que
-    // SÍ es accesible desde aquí. Un frame que cargó de verdad es cross-origin
-    // y lanza SecurityError al tocarlo. Ese error es la señal de éxito.
+    // Un frame bloqueado queda en about:blank (accesible desde aquí). Uno que
+    // cargó de verdad es cross-origin y lanza SecurityError: eso es éxito.
     var blocked = true;
     try {
       var d = f.contentDocument;
       blocked = !d || !d.body || d.body.childElementCount === 0;
     } catch(e){ blocked = false; }
     if(blocked){
-      console.warn("[wall-board] site refused to embed (missing frame-ancestors header). Keeping the brand panel.");
+      console.warn("[wall-board] site refused to embed. Keeping the brand panel.");
     } else {
       $("veil").classList.add("hide");
     }
@@ -477,7 +649,6 @@ function mountSite(){
 tick();      setInterval(tick, 1000);
 mountSite();
 load();      setInterval(load, CFG.REFRESH_MS);
-render();    setInterval(rotate, CFG.ROTATE_MS);
 setInterval(health, 30000);
 setTimeout(function(){ location.reload(); }, CFG.RELOAD_MS);
 
