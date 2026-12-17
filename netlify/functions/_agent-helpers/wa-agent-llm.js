@@ -87,7 +87,7 @@ Acknowledge what they told you and move on.
 
 PRICING BY SERVICE LINE (added 2026-10-28)
 Every rate belongs to exactly one service line: FBA Prep, Shopify/DTC
-Fulfillment, Dropshipment / Mercado Libre / cross-border, Cross-Docking,
+Fulfillment, Dropshipment / Mercado Libre / cross-border,
 Storage. Before you write ANY dollar amount you must know which line the
 person is asking about. If you do not know, ask which line applies and
 give no number. Never quote a rate from another line, never list "all our
