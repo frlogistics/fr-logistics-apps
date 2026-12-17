@@ -183,6 +183,7 @@ To give you the best info on *Dropshipment*, let me ask you 3 quick questions. T
 `¡Me encanta! 🌱
 
 ⚠️ *Recordatorio:* EcoPack+ es un *servicio de pago* (no empleo, no curso).
+🇺🇸 EcoPack+ es *solo para personas que viven en Estados Unidos* (retiro en persona en Doral).
 
 Para darte la mejor info sobre *EcoPack+*, déjame hacerte 3 preguntas rápidas. Después te conecto con nuestro equipo para una cotización.`,
 
@@ -190,6 +191,7 @@ Para darte la mejor info sobre *EcoPack+*, déjame hacerte 3 preguntas rápidas.
 `Love it! 🌱
 
 ⚠️ *Quick reminder:* EcoPack+ is a *paid service* (not a job, not a course).
+🇺🇸 EcoPack+ is *only for people who live in the United States* (in-person pickup in Doral).
 
 To give you the best info on *EcoPack+*, let me ask you 3 quick questions. Then I'll connect you with our team for a quote.`,
 
