@@ -157,18 +157,36 @@ async function shipStationShipped() {
       byStore[nm] = (byStore[nm] || 0) + 1;
     }
 
-    // pending (awaiting shipment) — orders carry storeId directly
+    // pending (awaiting shipment) — orders carry storeId directly.
+    // 17-dic-2026: la API v1 devuelve también órdenes de la tienda interna
+    // "Api Shipments" (y de tiendas que no están en la lista activa) que NO
+    // aparecen en Awaiting Shipment de la interfaz de ShipStation. Contaban 27
+    // órdenes fantasma (32 vs 4 reales). Se excluyen del total y se reportan
+    // aparte en pending_hidden para que nada quede escondido del todo.
+    const HIDDEN_PENDING_STORES = new Set(["Api Shipments", "Unknown store"]);
     const pend = pendR.ok ? await pendR.json() : { orders: [] };
-    const orders = pend.orders || [];
+    const allPending = pend.orders || [];
+    const orders = [];
     const pendByStore = {};
-    for (const o of orders) {
+    const hiddenByStore = {};
+    for (const o of allPending) {
       const nm = storeName[o.advancedOptions?.storeId ?? o.storeId] || "Unknown store";
+      if (HIDDEN_PENDING_STORES.has(nm)) {
+        hiddenByStore[nm] = (hiddenByStore[nm] || 0) + 1;
+        continue;
+      }
+      orders.push(o);
       pendByStore[nm] = (pendByStore[nm] || 0) + 1;
     }
+    const hiddenTotal = allPending.length - orders.length;
 
     return {
       pending_total: orders.length,
       pending_by_store: Object.entries(pendByStore).map(([store, count]) => ({ store, count })).sort((a, b) => b.count - a.count),
+      pending_hidden: {
+        total: hiddenTotal,
+        by_store: Object.entries(hiddenByStore).map(([store, count]) => ({ store, count })).sort((a, b) => b.count - a.count),
+      },
       total: shipments.length,
       by_store: Object.entries(byStore).map(([store, count]) => ({ store, count })).sort((a, b) => b.count - a.count),
     };
