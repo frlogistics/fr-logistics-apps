@@ -65,39 +65,39 @@ body{
   transform-origin:0 0;
   pointer-events:none;   /* nadie va a hacer clic en una pared */
 }
-.site{--z:0.62}
+.site{--z:0.62;container-type:size}
 /* Panel de marca: se ve por defecto y solo se esconde si el iframe
    carga de verdad. No es una pantalla de error — es la vista B. */
 .site .veil{
   position:absolute; inset:0;
   display:grid;
-  grid-template-columns:1fr auto;
+  grid-template-columns:minmax(0,1fr) auto;   /* el QR nunca se sale del panel */
   grid-template-rows:1fr auto;
-  align-items:center; gap:0 3vh;
-  background:var(--navy-2); padding:5vh 4vh;
+  align-items:center; gap:0 min(3vh,3.5cqw);
+  background:var(--navy-2); padding:min(5vh,6cqw) min(4vh,5cqw);
   border-left:0.6vh solid var(--orange);
 }
 .site .veil.hide{display:none}
 .veil .main{display:flex;flex-direction:column;gap:3.2vh}
-.veil .kicker{font-size:1.45vh;letter-spacing:0.16em;white-space:nowrap;text-transform:uppercase;color:var(--orange);font-weight:500}
-.veil h2{white-space:nowrap;font-size:5.4vh;font-weight:700;letter-spacing:-0.03em;line-height:0.98}
+.veil .kicker{font-size:min(1.45vh,1.85cqw);letter-spacing:0.16em;white-space:nowrap;text-transform:uppercase;color:var(--orange);font-weight:500}
+.veil h2{white-space:nowrap;font-size:min(5.4vh,7cqw);font-weight:700;letter-spacing:-0.03em;line-height:0.98}
 .veil h2 em{font-style:normal;color:var(--teal);display:block}
-.veil .svc{display:flex;flex-wrap:wrap;gap:1vh 1.2vh;max-width:32ch}
+.veil .svc{display:flex;flex-wrap:wrap;gap:min(1vh,1.3cqw) min(1.2vh,1.5cqw);max-width:32ch}
 .veil .svc span{
-  font-size:1.75vh;padding:0.8vh 1.6vh;border-radius:5vh;
+  font-size:min(1.75vh,2.2cqw);padding:0.8vh 1.6vh;border-radius:5vh;
   border:0.15vh solid var(--navy-3);color:var(--ink-2);
 }
-.veil .stats{display:flex;gap:3.2vh;white-space:nowrap;font-family:"DM Mono",monospace}
-.veil .stats b{display:block;font-size:3.8vh;font-weight:500;color:var(--ink);line-height:1}
-.veil .stats i{font-style:normal;font-size:1.5vh;color:var(--ink-2);letter-spacing:0.08em;text-transform:uppercase}
+.veil .stats{display:flex;gap:min(3.2vh,4cqw);white-space:nowrap;font-family:"DM Mono",monospace}
+.veil .stats b{display:block;font-size:min(3.8vh,4.8cqw);font-weight:500;color:var(--ink);line-height:1}
+.veil .stats i{font-style:normal;font-size:min(1.5vh,1.9cqw);color:var(--ink-2);letter-spacing:0.08em;text-transform:uppercase}
 .veil .foot{
   grid-column:1 / -1; align-self:end; padding-top:4vh;
-  font-family:"DM Mono",monospace; font-size:1.7vh; color:var(--ink-2); line-height:1.7;
+  font-family:"DM Mono",monospace; font-size:min(1.7vh,2.1cqw); color:var(--ink-2); line-height:1.7;
 }
 .veil .foot b{color:var(--ink);font-weight:500}
 
 /* El QR: módulos navy sobre blanco, que es lo que toda cámara lee sin dudar */
-.qr{display:flex;flex-direction:column;align-items:center;gap:1.6vh;width:22vh}
+.qr{display:flex;flex-direction:column;align-items:center;gap:1.6vh;width:min(22vh,27cqw)}
 .qr .plate{
   background:#fff; border-radius:1.6vh; padding:2vh;
   width:100%; line-height:0;
@@ -105,7 +105,7 @@ body{
 }
 .qr .plate svg{width:100%;height:auto;display:block}
 .qr .cap{text-align:center;line-height:1.35}
-.qr .cap b{display:block;font-size:1.9vh;font-weight:500;color:var(--ink)}
+.qr .cap b{display:block;font-size:min(1.9vh,2.4cqw);font-weight:500;color:var(--ink)}
 .qr .cap i{
   font-style:normal;display:block;margin-top:0.5vh;
   font-family:"DM Mono",monospace;font-size:1.5vh;color:var(--orange);
