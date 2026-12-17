@@ -215,9 +215,14 @@ LUMINOLI-01								1 kg	8"></textarea>
         <label class="chk" style="margin-top:10px"><input type="checkbox" id="mShowMarkup"> Say the shipping includes the FR markup %</label>
       </div>
     </div>
+    <div style="margin-top:10px">
+      <label for="mTo">Send to (Gmail draft) — separate emails with commas</label>
+      <input id="mTo" placeholder="client@company.com, coordinator@company.com">
+    </div>
     <div class="row" style="margin-top:10px">
       <button id="btnSave">Save quote</button>
-      <button class="go" id="btnCopyEmail">Copy email for Gmail</button>
+      <button class="go" id="btnDraft">Create Gmail draft</button>
+      <button class="sec" id="btnCopyEmail">Copy email for Gmail</button>
       <button class="sec" id="btnCopySubject">Copy subject line</button>
       <span class="small muted">Saving assigns the quote number shown in the email.</span>
     </div>
@@ -527,6 +532,7 @@ async function selectClient(id, quoteId) {
     S.tare = ctx.profile ? ctx.profile.pallet_tare_lb : 45;
     S.quote = newQuote();
     S.dirty = false;
+    $('mTo').value = defaultRecipients();
     renderSavedList();
     showSections(true);
     renderAll();
@@ -965,6 +971,7 @@ function renderButtons(t) {
   $('btnSave').disabled = locked || !q.orders.length || S.saving || (!!q.id && !S.dirty);
   $('btnSave').textContent = q.id ? (S.dirty ? 'Save changes' : 'Saved') : 'Save quote';
   $('btnCopyEmail').disabled = !t.complete || locked && st === 'cancelled';
+  $('btnDraft').disabled = !t.complete || st === 'cancelled' || S.drafting;
   $('btnMarkSent').disabled = !(saved && t.complete && st === 'draft');
   $('btnMarkApproved').disabled = !(saved && t.complete && (st === 'draft' || st === 'sent'));
   $('btnCreateOrders').disabled = !(st === 'approved' && !S.dirty && S.ctx.billing.ready && parcels.length);
@@ -985,6 +992,7 @@ const T = {
     order: 'Pedido', boxes: 'Cajas', shipping: 'Envío US$', prep: 'Preparación', total: 'Total US$',
     sec1: 'Cotización por pedido', secPickup: 'Retiro en el almacén', secLtl: 'Envío en pallet (LTL)', secNotes: 'Datos a revisar antes de despachar',
     need: 'Lo que necesitamos de ustedes', approve: 'La aprobación de cada pedido que quieran despachar.',
+    approvePortal: 'Su respuesta: pueden aceptar o anular esta cotización en su portal (fr-logistics.net/app → Quotes) o respondiendo este correo.',
     closing: 'Con tu aprobación preparamos los pedidos y te pasamos los números de seguimiento. Cualquier duda, me escribes o me llamas.', regards: 'Saludos,',
     pickupWhere: 'Retira en nuestro almacén', pickupLbl: 'Retiro', buyerLbl: 'Carrier del comprador',
     inBoxes: 'en cajas', onPallet: 'en pallet', and: 'y', of: 'de',
@@ -994,6 +1002,7 @@ const T = {
     order: 'Order', boxes: 'Boxes', shipping: 'Shipping US$', prep: 'Prep', total: 'Total US$',
     sec1: 'Quote by order', secPickup: 'Pickup at our warehouse', secLtl: 'Pallet shipment (LTL)', secNotes: 'Things to check before we ship',
     need: 'What we need from you', approve: 'Your approval of each order you want us to ship.',
+    approvePortal: 'Your answer: accept or void this quote in your portal (fr-logistics.net/app → Quotes) or by replying to this email.',
     closing: 'Once you approve, we prepare the orders and send you the tracking numbers. Any questions, just reply or call me.', regards: 'Best regards,',
     pickupWhere: 'Picks up at our warehouse', pickupLbl: 'Pickup', buyerLbl: "Buyer's carrier",
     inBoxes: 'in boxes', onPallet: 'on a pallet', and: 'and', of: '×',
@@ -1248,7 +1257,7 @@ function emailHtml(t) {
     <tr><td style="padding:12px 16px;font-size:13px;line-height:1.6;color:#92400e;">${esc(amberTxt)}</td></tr></table></td></tr>`;
 
   // dark card
-  const asks = [L.approve];
+  const asks = [S.ctx.client.has_portal ? L.approvePortal : L.approve];
   ltls.forEach(([o, i]) => asks.push(lang === 'EN' ? `Order ${i + 1}: confirm they can receive the pallet at destination.` : `Pedido ${i + 1}: que en destino pueden recibir el pallet.`));
   pickups.forEach(([o, i]) => asks.push(lang === 'EN'
     ? `Order ${i + 1}: the pickup day and the name of the person coming${o.show_alt ? ', and whether they take it in boxes or on a pallet' : ''}.`
@@ -1473,6 +1482,46 @@ async function copyEmail() {
     msg('msgEmail', ok ? 'ok' : 'warn', ok ? 'Copied (compat mode) — paste it in Gmail.' : 'Saved. Click “Copy email for Gmail” once more to copy it.');
   }
 }
+// ─── Gmail draft (2026-12-17) ───────────────────────────────────────────────
+// Same path as the Billing app: send-onboard-email → Apps Script creates the
+// draft in Jose's Gmail with the exact HTML of the preview, so nothing is lost
+// in a copy-paste. Recipients: the client's email + its shipping-notice emails.
+const DRAFT_API = '/.netlify/functions/send-onboard-email';
+function defaultRecipients() {
+  const c = (S.ctx && S.ctx.client) || {};
+  const list = [c.email, ...(c.notify_emails || [])].map((e) => String(e || '').trim().toLowerCase()).filter(Boolean);
+  return [...new Set(list)].join(', ');
+}
+async function createDraft() {
+  const to = $('mTo').value.split(/[,;\s]+/).map((e) => e.trim()).filter(Boolean);
+  const bad = to.filter((e) => !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e));
+  if (!to.length || bad.length) { msg('msgEmail', 'err', bad.length ? 'Check these emails: ' + bad.join(', ') : 'Type at least one recipient.'); return; }
+  if (!S.quote.id || S.dirty) {
+    const ok = await saveQuote();
+    if (!ok) return;
+  }
+  S.drafting = true; renderButtons();
+  const btn = $('btnDraft'); btn.textContent = 'Creating draft…';
+  try {
+    const html = emailHtml(totals());
+    const subject = subjectText();
+    const res = await fetch(DRAFT_API, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ to: to.join(','), subject, htmlBody: html, textBody: plainText(html) }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.success === false) throw new Error(data.error || ('HTTP ' + res.status));
+    msg('msgEmail', 'ok', `Draft of ${S.quote.quote_code} created in Gmail for ${to.join(', ')}. Review it there and send it.`);
+    if (S.quote.status === 'draft' && confirm(`Draft created in Gmail.\n\nMark ${S.quote.quote_code} as sent now? That publishes it in the client's portal (Quotes) with the Accept / Void buttons.`)) {
+      await setStatus('sent', 'Marked as sent — the client can accept or void it in the portal.');
+    }
+  } catch (e) {
+    msg('msgEmail', 'err', 'The Gmail draft could not be created (' + e.message + '). Check Gmail Drafts before retrying, or use “Copy email for Gmail”.');
+  } finally {
+    S.drafting = false; btn.textContent = 'Create Gmail draft'; renderButtons();
+  }
+}
+
 async function copySubject() {
   const t = subjectText();
   try { await navigator.clipboard.writeText(t); msg('msgEmail', 'ok', 'Subject copied: ' + t); }
@@ -1781,6 +1830,7 @@ $('btnPasteImport').onclick = importPaste;
 $('btnRateAll').onclick = rateAll;
 $('btnSave').onclick = saveQuote;
 $('btnCopyEmail').onclick = copyEmail;
+$('btnDraft').onclick = createDraft;
 $('btnCopySubject').onclick = copySubject;
 $('btnMarkSent').onclick = () => setStatus('sent', 'Marked as sent.');
 $('btnMarkApproved').onclick = () => setStatus('approved', 'Marked approved. You can create the ShipStation orders now.');

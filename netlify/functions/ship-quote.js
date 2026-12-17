@@ -247,6 +247,9 @@ function pickClient(c) {
     name: c.name || null,
     display: (c.company && String(c.company).trim()) || c.name || "",
     email: c.email || null,
+    // 2026-12-17: recipients of the quote's Gmail draft + portal mention.
+    notify_emails: Array.isArray(c.ship_notify_emails) ? c.ship_notify_emails.filter(Boolean) : [],
+    has_portal: !!c.portal_user,
     lang: String(c.lang || "").toUpperCase() === "EN" ? "EN" : "ES",
     shipping_markup: c.shipping_markup == null ? null : Number(c.shipping_markup),
     billing_source: c.billing_source || null,
