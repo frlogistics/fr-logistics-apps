@@ -23,6 +23,17 @@
 // stock. It works for every client in dropship_client_configs, present and
 // future: nothing here is per client.
 //
+// ONE CARRIER LABEL PER BOX (16-dic-2026, same day). A minimized agent can
+// take up to a minute to wake up (Chrome slows down hidden windows), and two
+// things used to turn that wait into a box with two labels:
+//   · the operator pressed Print / Reprint again → a second job was queued;
+//   · the operator printed the PDF from the app → the agent printed the job
+//     anyway when it woke up.
+// So a dropship label that is still waiting or printing is handed back
+// instead of queued twice, and cancel_jobs takes a job out of the queue before
+// the app opens the PDF. A label that already printed can always be printed
+// again: that is a reprint, not a duplicate.
+//
 // Actions:
 //   GET  ?action=next_job&agent=…
 //   GET  ?action=print_queue
@@ -30,6 +41,7 @@
 //   POST queue_print   { kind, code|ref_id, copies, actor }
 //   POST finish_job    { job_id, ok, error }
 //   POST requeue_job   { job_id }
+//   POST cancel_jobs   { job_ids, actor }     (max 50; only jobs that won't print by themselves)
 
 const ALLOWED_ORIGINS = [
   'https://apps.fr-logistics.net',
@@ -213,6 +225,18 @@ exports.handler = async (event) => {
           if (d[0].status === 'cancelled') {
             return res(409, { error: 'VOIDED', message: 'This order is voided — do not print its label.' });
           }
+
+          // Already waiting or printing → hand that job back, don't queue a
+          // second one (see ONE CARRIER LABEL PER BOX above). A job stuck in
+          // 'printing' for over 2 minutes (the agent died mid-job) is not
+          // coming out, so that one does not block a new print.
+          const open = await sb(
+            `v_wh_print_queue?kind=eq.dropship_label&ref_id=eq.${enc(id)}&status=in.(queued,printing)` +
+            `&select=id,kind,code,status,created_at,claimed_at,stalled&order=created_at.desc&limit=5`
+          );
+          const live = (open || []).find((j) => !j.stalled);
+          if (live) return res(200, { job: live, code: live.code, already_queued: true });
+
           row.code = d[0].outbound_tracking || d[0].order_id || d[0].tracking_number;
         }
       }
@@ -238,6 +262,40 @@ exports.handler = async (event) => {
         status: 'queued', agent: null, claimed_at: null, error: null,
       });
       return res(200, { job: upd && upd[0] });
+    }
+
+    // "Open PDF instead" in the Dropshipments app. The job leaves the queue
+    // BEFORE the PDF opens, so the agent cannot print the same label again
+    // when it wakes up. Only jobs that would not print by themselves are
+    // closed: still waiting, failed (the agent page offers Retry on those),
+    // or stuck in 'printing' for over 2 minutes. The status filter is part of
+    // each UPDATE, so a job the agent claimed a second ago is left alone and
+    // the app tells the operator it is printing instead of opening a copy.
+    if (action === 'cancel_jobs') {
+      const ids = [...new Set((Array.isArray(body.job_ids) ? body.job_ids : [body.job_id])
+        .map((s) => String(s || '').trim()).filter((s) => UUID_RE.test(s)))].slice(0, 50);
+      if (!ids.length) return res(400, { error: 'job_ids is required' });
+      const list = ids.map(enc).join(',');
+      const note = `Printed from the PDF instead${actor ? ' · ' + actor : ''}`;
+      const now = new Date().toISOString();
+      const cancelled = [];
+      const close = async (filter, extra = {}) => {
+        const upd = await patch(`wh_print_jobs?${filter}`, { status: 'cancelled', error: note, finished_at: now, ...extra });
+        (upd || []).forEach((j) => cancelled.push(j.id));
+      };
+
+      await close(`id=in.(${list})&status=eq.queued`);
+      const stuckSince = new Date(Date.now() - 2 * 60 * 1000).toISOString();
+      await close(`id=in.(${list})&status=eq.printing&claimed_at=lt.${enc(stuckSince)}`);
+      // A failed job keeps why it failed next to the note.
+      const failed = await sb(`wh_print_jobs?id=in.(${list})&status=eq.failed&select=id,error`);
+      for (const f of failed || []) {
+        await close(`id=eq.${enc(f.id)}&status=eq.failed`,
+                    { error: `${note} · was: ${String(f.error || 'failed').slice(0, 300)}` });
+      }
+
+      const after = await sb(`v_wh_print_queue?id=in.(${list})&select=id,kind,code,status,error,claimed_at,finished_at,stalled`);
+      return res(200, { cancelled, jobs: after || [] });
     }
 
     return res(400, { error: `Unknown action: ${action}` });

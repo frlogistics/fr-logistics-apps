@@ -2066,9 +2066,31 @@
   //
   // If the queue cannot be reached the floor never stops: the label opens as a
   // PDF like it used to.
+  //
+  // ONE LABEL PER BOX (same day). A minimized agent can take up to a minute to
+  // wake up, and the label must never come out twice while the operator waits:
+  //   · "Open PDF instead" first takes the job out of the queue (cancel_jobs)
+  //     and opens only what was really taken out; a label the agent is
+  //     printing right now is reported, not opened;
+  //   · Print / Reprint while the label is still waiting gets the same job
+  //     back from frm-print instead of a second one, and a double click is
+  //     ignored here.
   const PRINT_API = "/.netlify/functions/frm-print";
   const PRINT_FOLLOW_MS = 45000;       // how long the app keeps an eye on a job
   const PRINT_AGENT_IDLE_MS = 20000;   // nothing claimed by then → the agent is probably closed
+  const printClicks = new Set();       // rows being sent to the printer right now
+  const followedJobs = new Set();      // jobs this tab is already watching
+
+  // Each print toast keeps its own list of jobs, so its buttons act on what
+  // it shows even if another print finished in between.
+  const printToastState = {};
+  let printToastSeq = 0;
+  function rememberPrintToast(st) {
+    const key = ++printToastSeq;
+    printToastState[key] = st;
+    delete printToastState[key - 30];
+    return key;
+  }
 
   async function printApi(method, params) {
     const r = method === "GET"
@@ -2084,9 +2106,11 @@
     return j;
   }
 
+  // already_queued: the label was still waiting (or printing) from an earlier
+  // click — frm-print handed that job back instead of queueing a second one.
   async function queueLabel(row) {
     const j = await printApi("POST", { action: "queue_print", kind: "dropship_label", ref_id: row.id, copies: 1, actor: state.operator });
-    return j.job;
+    return { ...j.job, already_queued: !!j.already_queued };
   }
 
   // "The queue itself is unusable" (network, server, session, kind not allowed
@@ -2107,9 +2131,10 @@
   // Opens one label, or several merged, ALWAYS handed to the browser as
   // application/pdf whatever type it was stored with (see the note above).
   // The window opens before the first await, so it counts as part of the click.
-  async function openLabelsAsPdf(rows) {
-    if (!rows || !rows.length) return;
-    const win = window.open("", "_blank");
+  // A caller that has to await something first opens it itself and passes it.
+  async function openLabelsAsPdf(rows, preWin) {
+    if (!rows || !rows.length) { if (preWin) preWin.close(); return; }
+    const win = preWin || window.open("", "_blank");
     try {
       let bytes;
       if (rows.length === 1) {
@@ -2143,44 +2168,56 @@
   }
 
   // Keeps an eye on queued jobs and tells the operator how it went, so nobody
-  // has to walk to the PC to find out.
+  // has to walk to the PC to find out. A job this tab is already watching is
+  // not watched twice (one toast per label, not two).
   async function followPrintJobs(entries) {
+    entries = entries.filter(e => e.job && e.job.id && !followedJobs.has(e.job.id));
+    if (!entries.length) return;
     const ids = entries.map(e => e.job.id);
+    ids.forEach(id => followedJobs.add(id));
     const t0 = Date.now();
     let jobs = [];
-    while (Date.now() - t0 < PRINT_FOLLOW_MS) {
-      await new Promise(r => setTimeout(r, 2000));
-      try { jobs = (await printApi("GET", { action: "jobs_status", ids: ids.join(",") })).jobs || []; }
-      catch (e) { continue; }
-      if (!jobs.some(j => j.status === "queued" || j.status === "printing")) break;
-      if (Date.now() - t0 > PRINT_AGENT_IDLE_MS && jobs.every(j => j.status === "queued")) break;
+    try {
+      while (Date.now() - t0 < PRINT_FOLLOW_MS) {
+        await new Promise(r => setTimeout(r, 2000));
+        try { jobs = (await printApi("GET", { action: "jobs_status", ids: ids.join(",") })).jobs || []; }
+        catch (e) { continue; }
+        if (!jobs.some(j => j.status === "queued" || j.status === "printing")) break;
+        if (Date.now() - t0 > PRINT_AGENT_IDLE_MS && jobs.every(j => j.status === "queued")) break;
+      }
+    } finally {
+      ids.forEach(id => followedJobs.delete(id));
     }
     const byId = Object.fromEntries(jobs.map(j => [j.id, j]));
     const st = id => (byId[id] || {}).status;
-    const done    = entries.filter(e => st(e.job.id) === "done");
-    const failed  = entries.filter(e => st(e.job.id) === "failed" || st(e.job.id) === "cancelled");
-    const waiting = entries.filter(e => !st(e.job.id) || st(e.job.id) === "queued" || st(e.job.id) === "printing");
-    window._printToast = { failed, waiting };
+    const done      = entries.filter(e => st(e.job.id) === "done");
+    const failed    = entries.filter(e => st(e.job.id) === "failed");
+    const cancelled = entries.filter(e => st(e.job.id) === "cancelled");
+    const waiting   = entries.filter(e => !st(e.job.id) || st(e.job.id) === "queued" || st(e.job.id) === "printing");
+    const key = rememberPrintToast({ failed, waiting });
     const pl = n => (n === 1 ? "" : "s");
 
     if (failed.length) {
       const why = (byId[failed[0].job.id] || {}).error || "unknown error";
       toastAction(`⚠️ ${failed.length} label${pl(failed.length)} did not print: ${escapeHtml(why)}
-        ${toastBtn("Retry", "retryFailedPrints()")}${toastBtn("Open PDF", "openPdfFromToast('failed')")}`, { error: true, ms: 20000 });
+        ${toastBtn("Retry", `retryFailedPrints(${key})`)}${toastBtn("Open PDF instead", `openPdfFromToast(${key}, 'failed')`)}`, { error: true, ms: 20000 });
       return;
     }
     if (waiting.length) {
       toastAction(`⏳ ${waiting.length} label${pl(waiting.length)} still waiting for the printer — is the Print Agent open on the warehouse PC?
-        ${toastBtn("Open PDF", "openPdfFromToast('waiting')")}`, { error: true, ms: 20000 });
+        ${toastBtn("Open PDF instead", `openPdfFromToast(${key}, 'waiting')`)}`, { error: true, ms: 20000 });
       return;
     }
-    const msg = `✓ Printed ${done.length} label${pl(done.length)}.`;
+    // Cancelled from somewhere else (another tab or operator printed the PDF):
+    // nothing to retry — retrying would print it twice.
+    let msg = done.length ? `✓ Printed ${done.length} label${pl(done.length)}.` : "";
+    if (cancelled.length) msg += `${msg ? " " : ""}${cancelled.length} label${pl(cancelled.length)} taken out of the print queue (printed from the PDF).`;
     const fresh = done.map(e => state.rows.find(r => r.id === e.row.id) || e.row);
-    if (!offerLinkOutbound(fresh, msg)) toast(msg);
+    if (!offerLinkOutbound(fresh, msg)) toast(msg, { ms: cancelled.length ? 6000 : 3000 });
   }
 
-  window.retryFailedPrints = async function () {
-    const st = window._printToast;
+  window.retryFailedPrints = async function (key) {
+    const st = printToastState[key];
     if (!st || !st.failed.length) return;
     $("#toast").classList.remove("show");
     try {
@@ -2191,11 +2228,51 @@
       toast("Retry failed: " + e.message, { error: true });
     }
   };
-  window.openPdfFromToast = function (which) {
-    const st = window._printToast;
-    if (!st) return;
+
+  // "Open PDF instead" (waiting or failed toast). The jobs leave the queue
+  // FIRST — otherwise the agent prints them anyway when it wakes up and the box
+  // gets two carrier labels. Only what was really taken out is opened; a label
+  // already printed is not, and one printing right now is reported and kept
+  // under watch. `force` = the operator chose "Open PDF anyway".
+  window.openPdfFromToast = async function (key, which, force) {
+    const st = printToastState[key];
+    const entries = st ? (st[which] || []) : [];
     $("#toast").classList.remove("show");
-    openLabelsAsPdf((st[which] || []).map(e => e.row));
+    if (!entries.length) return;
+    const rowsOf = es => es.map(e => state.rows.find(r => r.id === e.row.id) || e.row);
+    if (force) return openLabelsAsPdf(rowsOf(entries));
+
+    const win = window.open("", "_blank");   // inside the click, before any await
+    let res;
+    try {
+      res = await printApi("POST", { action: "cancel_jobs", job_ids: entries.map(e => e.job.id), actor: state.operator });
+    } catch (e) {
+      if (win) win.close();
+      toastAction(`⚠️ Could not take the label out of the print queue (${escapeHtml(e.message)}). If you print the PDF now, the Print Agent may print it again later.
+        ${toastBtn("Try again", `openPdfFromToast(${key}, '${which}')`)}${toastBtn("Open PDF anyway", `openPdfFromToast(${key}, '${which}', true)`)}`, { error: true, ms: 20000 });
+      return;
+    }
+
+    const byId = Object.fromEntries((res.jobs || []).map(j => [j.id, j]));
+    const st2 = e => (byId[e.job.id] || {}).status;
+    const toOpen  = entries.filter(e => !byId[e.job.id] || st2(e) === "cancelled" || st2(e) === "failed");
+    const printed = entries.filter(e => st2(e) === "done");
+    const busy    = entries.filter(e => st2(e) === "queued" || st2(e) === "printing");
+    const pl = n => (n === 1 ? "" : "s");
+
+    openLabelsAsPdf(rowsOf(toOpen), win);    // closes the empty tab if there is nothing to open
+
+    const parts = [];
+    if (toOpen.length)  parts.push(`${toOpen.length} label${pl(toOpen.length)} taken out of the print queue — print ${toOpen.length === 1 ? "it" : "them"} from the PDF`);
+    if (printed.length) parts.push(`${printed.length} already printed — not opened`);
+    if (busy.length) {
+      parts.push(`${busy.length} printing on the agent right now`);
+      const k2 = rememberPrintToast({ failed: [], waiting: busy });
+      toastAction(`🖨 ${parts.join(" · ")}. ${toastBtn("Open PDF anyway", `openPdfFromToast(${k2}, 'waiting', true)`)}`, { ms: 15000 });
+      followPrintJobs(busy);
+    } else {
+      toast(parts.join(" · "), { ms: 6000 });
+    }
   };
 
   // ─── Print label (single row): queue it + mark labeled ─────────────────
@@ -2204,25 +2281,36 @@
     const row = state.rows.find(r => r.id === id);
     if (!row) return;
     if (!row.label_url) { toast("This order has no label PDF", { error: true }); return; }
-
-    let job = null;
+    if (printClicks.has(id)) return;          // double click: the first one is on its way
+    printClicks.add(id);
     try {
-      job = await queueLabel(row);
-    } catch (e) {
-      if (!queueIsDown(e)) { toast(`Cannot print: ${e.message}`, { error: true, ms: 6000 }); return; }
-      console.warn("print queue unavailable — opening the PDF instead:", e.message);
-      openLabelsAsPdf([row]);
-    }
+      let job = null;
+      try {
+        job = await queueLabel(row);
+      } catch (e) {
+        if (!queueIsDown(e)) { toast(`Cannot print: ${e.message}`, { error: true, ms: 6000 }); return; }
+        console.warn("print queue unavailable — opening the PDF instead:", e.message);
+        openLabelsAsPdf([row]);
+      }
 
-    // If already labeled or later, we don't transition back.
-    if (row.status === "received") await doAction(id, "label");
+      // If already labeled or later, we don't transition back.
+      if (row.status === "received") await doAction(id, "label");
 
-    if (job) {
-      toast(`🖨 Sent to the printer · ${shortTracking(row.outbound_tracking || row.tracking_number)}`, { ms: 4000 });
-      followPrintJobs([{ row, job }]);
-    } else {
-      toast("Print agent unavailable — the label opened as a PDF", { error: true, ms: 6000 });
-      setTimeout(() => offerLinkOutbound([state.rows.find(r => r.id === id) || row]), 1500);
+      const t = shortTracking(row.outbound_tracking || row.tracking_number);
+      if (job && job.already_queued) {
+        toast(job.status === "printing"
+          ? `🖨 Printing right now · ${t} — not sent twice`
+          : `⏳ Already waiting in the print queue · ${t} — not sent twice`, { ms: 5000 });
+        followPrintJobs([{ row, job }]);
+      } else if (job) {
+        toast(`🖨 Sent to the printer · ${t}`, { ms: 4000 });
+        followPrintJobs([{ row, job }]);
+      } else {
+        toast("Print agent unavailable — the label opened as a PDF", { error: true, ms: 6000 });
+        setTimeout(() => offerLinkOutbound([state.rows.find(r => r.id === id) || row]), 1500);
+      }
+    } finally {
+      printClicks.delete(id);
     }
   }
   window.printAndLabel = printAndLabel;
@@ -2411,7 +2499,10 @@
       renderRows();
       renderCounts();
 
-      let msg = `🖨 ${queued.length} label${queued.length === 1 ? "" : "s"} sent to the printer`;
+      const again = queued.filter(q => q.job.already_queued).length;
+      const sent = queued.length - again;
+      let msg = `🖨 ${sent} label${sent === 1 ? "" : "s"} sent to the printer`;
+      if (again) msg += ` · ${again} already in the queue — not sent twice`;
       if (refused.length) msg += ` · ${refused.length} refused (${refused[0].err})`;
       if (labelFailures) msg += ` · ${labelFailures} failed to mark labeled`;
       toast(msg, { error: !!(refused.length || labelFailures), ms: 6000 });
