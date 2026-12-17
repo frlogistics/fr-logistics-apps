@@ -58,6 +58,15 @@
 //            (dropshipments.js action=pick), and SkuVault is decremented when it
 //            ships. One SKU per order, by decision of Jose (1-dic-2026).
 //
+// Day 11 (2026-12-16): CROSS-CLIENT ORPHAN ADOPTION. An orphan filed under the
+//        wrong client used to be invisible to the real owner's email (the
+//        adoption lookup is filtered by client_id), so one box ended up as two
+//        rows and its Inbound log line stayed with the wrong client. Now the
+//        owner's email adopts it and moves it. See findForeignOrphan().
+//
+// Day 12 (2026-12-16): labels are stored as application/pdf even when the mail
+//        client attached them as octet-stream. See labelContentType().
+//
 // Model: 1 Gmail message = 1 OUTBOUND ORDER = 1 DB row.
 //        (N rows may share one inbound tracking_number.)
 // Idempotent: uses (client_id, tracking_number, COALESCE(order_id,'')) unique
@@ -127,7 +136,84 @@ function outboundConflictReason(outbound, owner) {
          `Decide which box ships, then use Link Outbound.`;
 }
 
+// ─── Day 11 (2026-12-16): cross-client orphan adoption ───────────────────────
+// A box that arrives before its email is scanned and filed as an ORPHAN under
+// the client the operator picks in the app. When that pick is wrong, the real
+// owner's email never found the orphan, because the adoption lookup in
+// processMessage() is filtered by client_id. It happened twice in December,
+// both Shop World boxes filed under LN Store (TBA337360752764 on 12-09,
+// TBA337626749352 on 12-15): one box became two rows — a stale orphan under
+// the wrong client and a "pending" row under the right one that nobody knew was
+// already on the shelf — and the Inbound log line (shipments_general) stayed
+// with the wrong client.
+//
+// The email is the stronger evidence of ownership: it comes from the client's
+// own sender, names the order and brings the label. So when a client's email
+// carries a tracking that THIS client has never seen, and exactly ONE pure
+// orphan (no order, no email, no label) has that tracking under ANOTHER client,
+// the email adopts it and the row moves to this client. Its Inbound log line
+// moves with it unless it was already billed: rewriting an invoiced line is a
+// human decision, so it is left alone and reported. Two or more candidates =
+// ambiguous: nothing is adopted, the old behaviour (fresh insert) applies and
+// the result says so.
+async function findForeignOrphan(tracking, clientId) {
+  const rows = await sbSelect("dropshipments",
+    `?tracking_number=eq.${encodeURIComponent(tracking)}` +
+    `&client_id=neq.${clientId}` +
+    `&status=eq.orphan&order_id=is.null&email_message_id=is.null&label_url=is.null` +
+    `&select=id,client_id,client_code,physical_received_at,received_by&limit=2`
+  );
+  return { candidate: rows.length === 1 ? rows[0] : null, ambiguous: rows.length > 1 };
+}
+
+// Same client label the receive trigger (fr_dropship_sync_shipments_general)
+// writes: company, or name when company is empty.
+async function clientLabel(clientId) {
+  const rows = await sbSelect("fr_clients", `?id=eq.${clientId}&select=company,name&limit=1`);
+  const c = rows[0];
+  if (!c) return null;
+  return (c.company || "").trim() ? c.company : (c.name || null);
+}
+
+// Same notes the receive trigger writes: "Order: <id> · <content>".
+function inboundLogNotes(orderId, content) {
+  return "Order: " + (orderId || "—") + (content ? " · " + content : "");
+}
+
+// Moves the Inbound log line of an adopted orphan to the adopting client.
+// Never touches a billed line.
+async function repointInboundLog(rowId, cfg, parsed) {
+  const lines = await sbSelect("shipments_general",
+    `?source_id=eq.${rowId}&direction=eq.Inbound&select=id,client,billed_at`);
+  if (!lines.length) return { repointed: 0, note: "no Inbound log line for this row" };
+  const billed = lines.filter(l => l.billed_at);
+  let repointed = 0;
+  if (billed.length < lines.length) {
+    const client = await clientLabel(cfg.client_id);
+    if (!client) return { repointed: 0, note: `client ${cfg.client_id} not found in fr_clients — log line left as is` };
+    const moved = await sbPatch("shipments_general",
+      `source_id=eq.${rowId}&direction=eq.Inbound&billed_at=is.null`,
+      { client, client_id: cfg.client_id, notes: inboundLogNotes(parsed.order_id, parsed.content) });
+    repointed = moved.length;
+  }
+  return billed.length
+    ? { repointed, note: `Inbound line already billed to ${billed[0].client} — left as is, fix by hand` }
+    : { repointed };
+}
+
 // ─── Supabase Storage upload ─────────────────────────────────────────────────
+// Day 12 (2026-12-16): a label is stored as a PDF whatever the sender's mail
+// client called it. LN Store's attachments arrive as application/octet-stream;
+// stored with that type, the browser DOWNLOADED the label instead of opening
+// it, while Shop World's (application/pdf) opened — the "printing works
+// differently per client" report. Decided by the bytes and the name, never by
+// the client, so it holds for every client added later.
+function labelContentType(att, bytes) {
+  const magic = bytes && bytes.length > 4 &&
+    bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46;   // "%PDF"
+  if (magic || /\.pdf$/i.test(att?.filename || "")) return "application/pdf";
+  return att?.mimeType || "application/octet-stream";
+}
 async function sbStorageUpload(path, bytes, contentType = "application/pdf") {
   const r = await fetch(`${SUPABASE_URL}/storage/v1/object/${SB_BUCKET}/${path}`, {
     method: "POST",
@@ -654,7 +740,7 @@ async function processStockMessage(msg, body, parsed, cfg, labelIdProcessed) {
     if (pdfResult?.barcode) outboundTracking = pdfResult.barcode;
     else if (filenameId) outboundTracking = filenameId;
     else pdfHint = pdfResult?.hint || null;
-    await sbStorageUpload(labelPath, bytes, att.mimeType || "application/pdf");
+    await sbStorageUpload(labelPath, bytes, labelContentType(att, bytes));
   } else {
     problem = problem || "El correo no trae la etiqueta PDF";
   }
@@ -772,6 +858,22 @@ async function processMessage(msgSummary, cfg, labelIdProcessed) {
     existingRow = siblings.find(r => r.status === "orphan" && !r.order_id) || null;
   }
 
+  // 3. Day 11: cross-client adoption (see findForeignOrphan). Only when THIS
+  //    client has never seen the tracking — if it already has rows for it, the
+  //    box is known here and a foreign orphan is a different problem.
+  let adoptedFrom = null;
+  let foreignAmbiguous = false;
+  if (!existingRow && siblings.length === 0) {
+    const foreign = await findForeignOrphan(parsed.tracking_number, cfg.client_id);
+    if (foreign.candidate) {
+      adoptedFrom = foreign.candidate;
+      existingRow = { id: adoptedFrom.id, status: "orphan", order_id: null };
+    } else if (foreign.ambiguous) {
+      foreignAmbiguous = true;
+      console.warn(`[${cfg.client_code}] ${parsed.tracking_number}: 2+ orphans with this tracking under other clients — not adopting; inserting a fresh row for a human to sort out`);
+    }
+  }
+
   // Group bookkeeping. group_total comes from the email body
   // ("Ordenes en este paquete: 3"); a value of 1 or absent means a plain
   // single-order package and both columns stay NULL.
@@ -824,7 +926,7 @@ async function processMessage(msgSummary, cfg, labelIdProcessed) {
       console.log(`[${cfg.client_code}] ${parsed.tracking_number}: no outbound_tracking extracted (will need Link Outbound modal). PDF candidates: ${(pdfHint || []).join(", ") || "none"}`);
     }
 
-    await sbStorageUpload(labelPath, bytes, att.mimeType || "application/pdf");
+    await sbStorageUpload(labelPath, bytes, labelContentType(att, bytes));
   }
 
   const emailReceivedAt = new Date(parseInt(msg.internalDate, 10)).toISOString();
@@ -833,6 +935,9 @@ async function processMessage(msgSummary, cfg, labelIdProcessed) {
     // Match orphan with its email → promote to received.
     // Clear orphan_alerted_at so if it re-enters orphan status later it's freshly alerted.
     const patch = {
+      // Day 11: an orphan adopted from another client moves to this one.
+      // trg_client_code refreshes client_code from fr_clients on its own.
+      ...(adoptedFrom ? { client_id: cfg.client_id } : {}),
       order_id:          parsed.order_id || null,
       carrier:           parsed.carrier || null,
       content:           parsed.content || null,
@@ -869,12 +974,31 @@ async function processMessage(msgSummary, cfg, labelIdProcessed) {
       console.warn(`[${cfg.client_code}] ${parsed.tracking_number}: outbound ${outboundTracking} already used → row saved as exception`);
     }
 
+    // Day 11: the Inbound log line was written when the box was scanned, under
+    // the client it was (wrongly) filed to. The receive trigger will not write
+    // it again (physical_received_at was already set), so it is moved here.
+    // Non-fatal: the row itself is already right; a failure here is reported.
+    let inboundLog = null;
+    if (adoptedFrom) {
+      try {
+        inboundLog = await repointInboundLog(existingRow.id, cfg, parsed);
+      } catch (e) {
+        inboundLog = { repointed: 0, error: e.message };
+      }
+      console.log(`[${cfg.client_code}] ${parsed.tracking_number}: orphan was filed under ${adoptedFrom.client_code || adoptedFrom.client_id} → adopted and moved to ${cfg.client_code} · Inbound log lines moved: ${inboundLog.repointed}${inboundLog.note ? " · " + inboundLog.note : ""}${inboundLog.error ? " · ERROR " + inboundLog.error : ""}`);
+    }
+
     await gmailAddLabel(msg.id, labelIdProcessed);
     return {
       status: conflict ? "orphan_matched_outbound_conflict" : "orphan_matched",
       id: existingRow.id,
       order_id: parsed.order_id || null,
       group: groupTotal ? `${groupSeq}/${groupTotal}` : null,
+      ...(adoptedFrom ? {
+        reassigned_from: adoptedFrom.client_code || null,
+        reassigned_from_id: adoptedFrom.client_id,
+        inbound_log: inboundLog
+      } : {}),
       ...(orderFromFilename ? { order_id_source: "label_filename" } : {}),
       ...(conflict ? { outbound_conflict: conflict } : {}),
       ...(pdfHint ? { pdf_hint: pdfHint } : {})
@@ -939,6 +1063,7 @@ async function processMessage(msgSummary, cfg, labelIdProcessed) {
     status: conflict ? "inserted_outbound_conflict" : "inserted",
     id: inserted.id,
     tracking: parsed.tracking_number,
+    ...(foreignAmbiguous ? { foreign_orphans: "ambiguous: 2+ orphans with this tracking under other clients, left for a human" } : {}),
     order_id: parsed.order_id || null,
     group: groupTotal ? `${groupSeq}/${groupTotal}` : null,
     outbound_tracking: conflict ? null : outboundTracking,

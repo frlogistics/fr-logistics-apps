@@ -13,12 +13,20 @@
 // off-screen iframe, prints it, and reports back. It never learns what kind of
 // label it printed — that is the whole point of a queue.
 //
-// NO OUTBOUND LABEL, on purpose. An outbound box already wears the carrier's
-// label; a second barcode on the same box is how a sorter misreads it.
+// NO FR LABEL ON AN OUTBOUND BOX, on purpose. An outbound box already wears the
+// carrier's label; a second barcode on the same box is how a sorter misreads it.
+//
+// DROPSHIP LABELS (16-dic-2026) are not an exception to that rule: they ARE the
+// carrier's label — the PDF each DropShipments client sends with its order
+// (Mercado Envíos, Chilexpress, MailAmericas, FedEx…). kind 'dropship_label'
+// prints that PDF through dslabel.html, which fits any page size onto the 4x6
+// stock. It works for every client in dropship_client_configs, present and
+// future: nothing here is per client.
 //
 // Actions:
 //   GET  ?action=next_job&agent=…
 //   GET  ?action=print_queue
+//   GET  ?action=jobs_status&ids=<id,id,…>   (max 50)
 //   POST queue_print   { kind, code|ref_id, copies, actor }
 //   POST finish_job    { job_id, ok, error }
 //   POST requeue_job   { job_id }
@@ -30,7 +38,8 @@ const ALLOWED_ORIGINS = [
 ];
 
 const SITE = 'https://apps.fr-logistics.net';
-const KINDS = ['container_label', 'inbound_label', 'pallet_label', 'release_label', 'test'];
+const KINDS = ['container_label', 'inbound_label', 'pallet_label', 'release_label', 'dropship_label', 'test'];
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 exports.handler = async (event) => {
   const origin = event.headers.origin || event.headers.Origin || '';
@@ -83,6 +92,7 @@ exports.handler = async (event) => {
       case 'inbound_label':   return `${SITE}/label.html?type=inbound&id=${enc(job.ref_id || '')}`;
       case 'pallet_label':    return `${SITE}/label.html?type=pallet&id=${enc(job.ref_id || '')}`;
       case 'release_label':   return `${SITE}/label.html?type=release&id=${enc(job.ref_id || '')}`;
+      case 'dropship_label':  return `${SITE}/dslabel.html?id=${enc(job.ref_id || '')}`;
       default: return null;   // 'test' is rendered by the agent itself
     }
   };
@@ -124,6 +134,15 @@ exports.handler = async (event) => {
         queued: all.filter((j) => j.status === 'queued').length,
         stalled: all.filter((j) => j.stalled).length,
       });
+    }
+
+    // The Dropshipments app follows the jobs it queued, so the operator learns
+    // "printed" or "failed" without walking to the PC.
+    if (action === 'jobs_status') {
+      const ids = String(qs.ids || '').split(',').map((s) => s.trim()).filter((s) => UUID_RE.test(s)).slice(0, 50);
+      if (!ids.length) return res(400, { error: 'ids is required (comma-separated job ids)' });
+      const rows = await sb(`v_wh_print_queue?id=in.(${ids.map(enc).join(',')})&select=id,kind,code,status,error,attempts,claimed_at,finished_at,stalled,age_seconds`);
+      return res(200, { jobs: rows || [] });
     }
 
     if (event.httpMethod !== 'POST') return res(405, { error: 'Method not allowed' });
@@ -180,6 +199,21 @@ exports.handler = async (event) => {
           const w = await sb(`warehouse_releases?id=eq.${enc(id)}&select=release_id&limit=1`);
           if (!w || !w[0]) return res(404, { error: 'Release not found' });
           row.code = w[0].release_id;
+        } else if (kind === 'dropship_label') {
+          // Any DropShipments client: the row says which PDF to print, the
+          // renderer fits whatever page size it comes in.
+          if (!UUID_RE.test(id)) return res(400, { error: 'ref_id must be the dropshipments row id' });
+          const d = await sb(
+            `dropshipments?id=eq.${enc(id)}&select=id,status,label_url,order_id,outbound_tracking,tracking_number&limit=1`
+          );
+          if (!d || !d[0]) return res(404, { error: 'Dropshipment not found' });
+          if (!d[0].label_url) {
+            return res(409, { error: 'NO_LABEL', message: 'This order has no label PDF to print.' });
+          }
+          if (d[0].status === 'cancelled') {
+            return res(409, { error: 'VOIDED', message: 'This order is voided — do not print its label.' });
+          }
+          row.code = d[0].outbound_tracking || d[0].order_id || d[0].tracking_number;
         }
       }
 

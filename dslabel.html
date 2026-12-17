@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FR-Logistics · Dropship label</title>
+<!--
+  dslabel.html — renders the CARRIER label of a DropShipments order as 4x6
+  sheets, for the print agent (print-agent.html) and for a manual preview.
+
+  WHY IT EXISTS (16-dic-2026)
+  Printing used to open the label PDF straight from storage, and it behaved
+  differently per client: Shop World's labels are stored as application/pdf and
+  opened in Chrome's viewer, LN Store's are stored as application/octet-stream
+  (that is how their mail client attaches them) and Chrome DOWNLOADED them
+  instead. On top of that every print went through Chrome's dialog.
+
+  Here the PDF is fetched as bytes, so how it was stored no longer matters, and
+  every page is drawn onto its own 4x6 sheet at the thermal printer's
+  resolution:
+    · a label-sized page (10x15 cm Mercado Envíos, 4x6) is printed as is, at
+      100%, centred — never cropped, never enlarged;
+    · a bigger page (letter, A4 with the label in a corner) is cropped to its
+      ink and then fitted;
+    · a landscape label is turned to portrait when that prints it larger;
+    · blank pages are dropped.
+  Everything is drawn in pure black and white: grey edges are what make a
+  thermal printer smear a barcode.
+
+  Same contract as label.html: with ?embed=1 it posts {frLabelReady} to the
+  parent when the sheets are painted, or {frLabelError, message} when it cannot
+  build them, so a job never sits in the queue as 'printing' forever.
+
+  URL: /dslabel.html?id=<dropshipments.id>[&embed=1][&dpi=203]
+-->
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:-apple-system,'Segoe UI',Inter,Arial,sans-serif;background:#F4F6FB;color:#0F172A;
+       padding:1rem;display:flex;flex-direction:column;align-items:center;gap:.9rem}
+  body.embed{background:#fff;padding:0;display:block}
+  body.embed .noprint{display:none!important}
+
+  #sheets{display:flex;flex-direction:column;align-items:center;gap:.9rem}
+  body.embed #sheets{display:block}
+  .sheet{width:4in;height:6in;background:#fff;position:relative;overflow:hidden;
+         box-shadow:0 1px 4px rgba(15,23,42,.18);border-radius:6px}
+  body.embed .sheet{box-shadow:none;border-radius:0}
+  .sheet img{position:absolute;display:block;image-rendering:pixelated}
+
+  .head{width:100%;max-width:4in;font-size:.8rem;line-height:1.45}
+  .head h1{font-size:1rem;font-weight:800;margin-bottom:.15rem}
+  .head .mono{font-family:ui-monospace,Consolas,monospace}
+  .muted{color:#64748B}
+  .pages{font-size:.74rem;color:#475569;line-height:1.5;max-width:4in}
+  .pages div{margin-top:.15rem}
+  .row{display:flex;gap:.5rem;flex-wrap:wrap;justify-content:center}
+  .btn{border:1px solid #E4E9F2;background:#fff;font:inherit;font-size:.82rem;font-weight:700;
+       padding:.6rem 1.05rem;border-radius:9px;cursor:pointer}
+  .btn.pri{background:#0F1D35;border-color:#0F1D35;color:#fff}
+  .btn:disabled{opacity:.55;cursor:default}
+  .msg{font-size:.78rem;min-height:1.1em;text-align:center}
+  .msg.ok{color:#047857}.msg.bad{color:#B91C1C}
+  .err{background:#FEF2F2;border:1px solid #FECACA;color:#991B1B;border-radius:10px;padding:1rem;
+       font-size:.9rem;max-width:420px;text-align:center}
+  .tip{font-size:.8rem;color:#64748B}
+
+  @page{size:4in 6in;margin:0}
+  @media print{
+    html,body{margin:0!important;padding:0!important;background:#fff!important;display:block!important}
+    .noprint{display:none!important}
+    #sheets{display:block!important}
+    .sheet{box-shadow:none!important;border-radius:0!important;margin:0!important;
+           break-after:page;page-break-after:always}
+    .sheet:last-child{break-after:auto;page-break-after:auto}
+  }
+</style>
+</head>
+<body>
+<div class="head noprint" id="head"></div>
+<div id="sheets"><div class="tip noprint">Loading label…</div></div>
+<div class="pages noprint" id="pages"></div>
+<div class="row noprint" id="actions"></div>
+<div class="msg noprint" id="msg"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script>
+const API = '/.netlify/functions/dropshipments';
+const PRINT_API = '/.netlify/functions/frm-print';
+const PDFJS_WORKER = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+const U = new URLSearchParams(location.search);
+const EMBED = U.get('embed') === '1';
+const ID = (U.get('id') || '').trim();
+// Both warehouse printers (MUNBYN ITPP129S, Rollo) are 203 dpi. Drawing at the
+// printer's own resolution means one image pixel = one printer dot, so nothing
+// gets resampled into grey between here and the print head.
+const DPI = Math.min(600, Math.max(150, Number(U.get('dpi')) || 203));
+
+const SHEET = { w: 4, h: 6 };          // inches
+const SAFE = 0.03;                      // inches kept clear on every side
+const LABEL_MAX = { w: 4.3, h: 6.3 };   // a page this size or smaller IS the label: never cropped
+const PAD = 0.08;                       // inches of air kept around cropped content
+const INK = 200;                        // luminance below this counts as ink when looking for content
+const BW = 160;                         // luminance below this prints black
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
+const r2 = n => Math.round(n * 100) / 100;
+
+async function getJson(url, opts) {
+  const r = await fetch(url, opts);
+  const t = await r.text();
+  let j = {};
+  try { j = t ? JSON.parse(t) : {}; } catch { j = { error: `Server answered ${r.status} (not JSON)` }; }
+  if (!r.ok) throw new Error(j.message || j.error || `HTTP ${r.status}`);
+  return j;
+}
+
+function fail(msg) {
+  $('sheets').innerHTML = `<div class="err">${esc(msg)}</div>`;
+  if (EMBED) window.parent.postMessage({ frLabelError: true, message: msg }, '*');
+}
+
+// Ink box of a rendered page, in pixels. null = blank page.
+function inkBox(ctx, w, h) {
+  const d = ctx.getImageData(0, 0, w, h).data;
+  let minX = w, minY = h, maxX = -1, maxY = -1;
+  for (let y = 0; y < h; y++) {
+    let row = y * w * 4;
+    for (let x = 0; x < w; x++, row += 4) {
+      if (d[row + 3] === 0) continue;
+      const lum = 0.299 * d[row] + 0.587 * d[row + 1] + 0.114 * d[row + 2];
+      if (lum < INK) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+  return maxX < 0 ? null : { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 };
+}
+
+function toBlackAndWhite(ctx, w, h) {
+  const img = ctx.getImageData(0, 0, w, h);
+  const d = img.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const lum = d[i + 3] === 0 ? 255 : 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+    const v = lum < BW ? 0 : 255;
+    d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+}
+
+async function renderToCanvas(page, scale) {
+  const vp = page.getViewport({ scale });
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.ceil(vp.width));
+  c.height = Math.max(1, Math.ceil(vp.height));
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, c.width, c.height);
+  // intent 'print' is not only the honest intent: with the default 'display'
+  // pdf.js paints in requestAnimationFrame steps, and rAF never fires while the
+  // Print Agent window is minimized or behind another one — the job would hang
+  // until the agent's 15 s timeout.
+  await page.render({ canvasContext: ctx, viewport: vp, intent: 'print' }).promise;
+  return { c, ctx };
+}
+
+// One PDF page → one 4x6 sheet (or null for a blank page).
+async function buildSheet(page, n) {
+  const base = page.getViewport({ scale: 1 });               // points, page rotation applied
+  const pageIn = { w: base.width / 72, h: base.height / 72 };
+  const fitsLabel = (a, b) => a <= LABEL_MAX.w && b <= LABEL_MAX.h;
+  const labelSized = fitsLabel(pageIn.w, pageIn.h) || fitsLabel(pageIn.h, pageIn.w);
+
+  // Pass 1 at printer resolution: where is the ink?
+  const s1 = DPI / 72;
+  const p1 = await renderToCanvas(page, s1);
+  const ink = inkBox(p1.ctx, p1.c.width, p1.c.height);
+  if (!ink) return null;
+
+  // Region to keep, in inches.
+  let reg;
+  if (labelSized) {
+    reg = { x: 0, y: 0, w: pageIn.w, h: pageIn.h };
+  } else {
+    const x0 = Math.max(0, ink.x / DPI - PAD), y0 = Math.max(0, ink.y / DPI - PAD);
+    const x1 = Math.min(pageIn.w, (ink.x + ink.w) / DPI + PAD), y1 = Math.min(pageIn.h, (ink.y + ink.h) / DPI + PAD);
+    reg = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  }
+
+  // Portrait sheet. Turn the label only when that clearly prints it bigger.
+  const availW = SHEET.w - 2 * SAFE, availH = SHEET.h - 2 * SAFE;
+  const sUp  = Math.min(availW / reg.w, availH / reg.h);
+  const sRot = Math.min(availW / reg.h, availH / reg.w);
+  const rotate = sRot > sUp * 1.02;
+  const fit = Math.min(1, rotate ? sRot : sUp);              // never enlarge
+
+  // Pass 2: draw again at the final size so the output stays 1 pixel = 1 dot.
+  const src = fit < 0.999 ? await renderToCanvas(page, s1 * fit) : p1;
+  const k = DPI * fit;                                        // pixels per page-inch at the final size
+  const cx = Math.round(reg.x * k), cy = Math.round(reg.y * k);
+  const cw = Math.max(1, Math.min(src.c.width - cx, Math.round(reg.w * k)));
+  const ch = Math.max(1, Math.min(src.c.height - cy, Math.round(reg.h * k)));
+
+  const out = document.createElement('canvas');
+  out.width = rotate ? ch : cw;
+  out.height = rotate ? cw : ch;
+  const o = out.getContext('2d', { willReadFrequently: true });
+  o.fillStyle = '#fff';
+  o.fillRect(0, 0, out.width, out.height);
+  if (rotate) { o.translate(out.width, 0); o.rotate(Math.PI / 2); }   // 90° clockwise
+  o.drawImage(src.c, cx, cy, cw, ch, 0, 0, cw, ch);
+  o.setTransform(1, 0, 0, 1, 0, 0);
+  toBlackAndWhite(o, out.width, out.height);
+
+  const wIn = out.width / DPI, hIn = out.height / DPI;
+  const sheet = document.createElement('div');
+  sheet.className = 'sheet';
+  const img = new Image();
+  img.alt = `Label page ${n}`;
+  img.style.width = `${wIn}in`;
+  img.style.height = `${hIn}in`;
+  img.style.left = `${(SHEET.w - wIn) / 2}in`;
+  img.style.top = `${(SHEET.h - hIn) / 2}in`;
+  img.src = out.toDataURL('image/png');
+  await img.decode();
+  sheet.appendChild(img);
+
+  const what = [];
+  what.push(labelSized ? 'label-size page, not cropped' : `cropped to ${r2(reg.w)}×${r2(reg.h)} in`);
+  if (rotate) what.push('turned 90°');
+  what.push(`${Math.round(fit * 100)}%`);
+  return { sheet, info: `Page ${n}: ${r2(pageIn.w)}×${r2(pageIn.h)} in → ${what.join(', ')}` };
+}
+
+async function loadHeader() {
+  try {
+    const j = await getJson(`${API}?action=get&id=${encodeURIComponent(ID)}`);
+    const r = j.row || {};
+    $('head').innerHTML = `
+      <h1>${esc((r.config && r.config.display_name) || 'Dropship label')}</h1>
+      <div>Order <b class="mono">${esc(r.order_id || '—')}</b> · Outbound <b class="mono">${esc(r.outbound_tracking || '—')}</b></div>
+      <div class="muted">Inbound <span class="mono">${esc(r.tracking_number || '—')}</span> · ${esc(r.outbound_carrier || '—')} · ${esc(r.status || '')}</div>`;
+  } catch { /* the header is a courtesy; the label is what matters */ }
+}
+
+function wireActions(pageInfo) {
+  $('pages').innerHTML = pageInfo.map(t => `<div>${esc(t)}</div>`).join('');
+  $('actions').innerHTML = `
+    <button class="btn pri" id="agentBtn">🖨 Send to print agent</button>
+    <button class="btn" id="hereBtn">Print from this computer</button>`;
+  $('hereBtn').onclick = () => window.print();
+  $('agentBtn').onclick = async () => {
+    const b = $('agentBtn');
+    b.disabled = true;
+    $('msg').className = 'msg';
+    $('msg').textContent = 'Sending…';
+    try {
+      let actor = null;
+      try { actor = localStorage.getItem('fr_drop_operator') || null; } catch {}
+      await getJson(PRINT_API, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'queue_print', kind: 'dropship_label', ref_id: ID, copies: 1, actor })
+      });
+      $('msg').className = 'msg ok';
+      $('msg').textContent = 'Queued — it prints on the warehouse PC in a few seconds.';
+    } catch (e) {
+      $('msg').className = 'msg bad';
+      $('msg').textContent = 'Could not queue: ' + e.message;
+    } finally {
+      b.disabled = false;
+    }
+  };
+}
+
+async function main() {
+  if (!ID) { fail('Missing id.'); return; }
+  if (!window.pdfjsLib) { fail('PDF engine did not load (check the network).'); return; }
+  pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER;
+  if (EMBED) document.body.classList.add('embed');
+  else loadHeader();
+
+  try {
+    // 1. A short-lived signed link to this order's label.
+    const meta = await getJson(`${API}?action=label&id=${encodeURIComponent(ID)}`);
+    if (!meta.url) throw new Error('This order has no label PDF.');
+
+    // 2. The bytes. How the file was stored (pdf or octet-stream) stops mattering here.
+    const r = await fetch(meta.url);
+    if (!r.ok) throw new Error(`Label download failed (HTTP ${r.status})`);
+    const buf = await r.arrayBuffer();
+    const sig = String.fromCharCode(...new Uint8Array(buf.slice(0, 5)));
+    if (sig !== '%PDF-') throw new Error('The stored label is not a PDF file.');
+
+    // 3. Every page onto its own 4x6 sheet.
+    const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+    const built = [];
+    for (let n = 1; n <= pdf.numPages; n++) {
+      const s = await buildSheet(await pdf.getPage(n), n);
+      if (s) built.push(s);
+    }
+    if (!built.length) throw new Error('The label PDF has no printable content (all pages blank).');
+
+    const box = $('sheets');
+    box.innerHTML = '';
+    built.forEach(b => box.appendChild(b.sheet));
+
+    if (EMBED) {
+      // Images are decoded already; a short beat for layout. setTimeout, not
+      // requestAnimationFrame: the agent's window may be minimized (see above).
+      setTimeout(() => window.parent.postMessage({ frLabelReady: true, code: ID, pages: built.length }, '*'), 50);
+    } else {
+      wireActions(built.map(b => b.info));
+    }
+  } catch (e) {
+    fail(e.message || String(e));
+  }
+}
+
+main();
+</script>
+</body>
+</html>

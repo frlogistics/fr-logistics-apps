@@ -1235,7 +1235,7 @@
 
 <!-- Modal: create orphan -->
 <div class="modal-backdrop" id="orphanModal">
-  <div class="modal-box">
+  <div class="modal-box" tabindex="-1" style="outline:none;">
     <h3>🎯 Unknown tracking</h3>
     <p>This tracking isn't registered yet. Create an orphan record — the system will auto-match when the client email arrives.</p>
     <div style="background:#fce7f3; padding:12px 14px; border-radius:10px; margin:14px 0; font-family:'DM Mono',monospace; font-size:14px; color:var(--s-orphan-text);">
@@ -1244,6 +1244,7 @@
     <div style="margin-bottom:14px;">
       <label style="font-size:10px; font-weight:700; color:var(--muted); text-transform:uppercase; letter-spacing:0.08em; display:block; margin-bottom:6px;">Client</label>
       <select id="orphanClientSelect" class="client-select" style="width:100%; min-width:0;"></select>
+      <div style="font-size:12px; color:var(--muted); margin-top:6px; line-height:1.4;">Check the client code on the box's ship-to label. If the box turns out to belong to another client, their email moves it automatically when it arrives.</div>
     </div>
     <div style="margin-bottom:14px;">
       <label style="font-size:10px; font-weight:700; color:var(--muted); text-transform:uppercase; letter-spacing:0.08em; display:block; margin-bottom:6px;">Notes (optional)</label>
@@ -1535,12 +1536,29 @@
   let toastTimer;
   function toast(msg, { error = false, ms = 3000 } = {}) {
     const t = $("#toast");
+    // Day 12: an action toast (Link now →, Retry, Open PDF) replaces the
+    // toast's HTML. The message span used to vanish with it, and every later
+    // toast() threw "Cannot set properties of null" — breaking whatever flow
+    // called it. Rebuild the span instead.
+    if (!$("#toastMsg")) t.innerHTML = '<span id="toastMsg"></span>';
     $("#toastMsg").textContent = msg;
     t.classList.toggle("toast-error", error);
     t.classList.add("show");
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => t.classList.remove("show"), ms);
   }
+  // Toast with buttons. Same element and same timer as toast(), so neither
+  // can hide the other one early.
+  function toastAction(html, { error = false, ms = 12000 } = {}) {
+    const t = $("#toast");
+    t.innerHTML = html;
+    t.classList.toggle("toast-error", error);
+    t.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove("show"), ms);
+  }
+  const TOAST_BTN_STYLE = "margin-left:10px; padding:4px 12px; background:#fff; color:#1f2937; border:0; border-radius:6px; font-weight:600; cursor:pointer; font-family:inherit;";
+  const toastBtn = (label, onclick) => `<button onclick="${onclick}" style="${TOAST_BTN_STYLE}">${label}</button>`;
 
   // Day 8: never call r.json() blind. When a function dies, Netlify answers
   // with plain text ("Internal Error") and r.json() used to throw
@@ -2033,31 +2051,178 @@
     }
   }
 
-  // ─── Print label: opens PDF in new tab + marks labeled (1-step flow) ───
+  // ─── Day 12 (2026-12-16): labels print through the PRINT AGENT ───────────
+  // Same road as inbound, pallet and box labels: the app queues a job in
+  // frm-print, the agent on the warehouse PC (print-agent.html, Chrome with
+  // --kiosk-printing) renders it with dslabel.html and it comes out of the
+  // label printer by itself — no new tab, no print dialog.
+  //
+  // It is the same for EVERY DropShipments client, today's and tomorrow's:
+  // nothing below looks at who the client is. dslabel.html reads the PDF as
+  // bytes and fits any page (10x15 cm, 4x6, letter/A4 with the label in a
+  // corner, landscape) onto the 4x6 stock. Before this, LN Store's labels were
+  // DOWNLOADED instead of opened — they are stored as application/octet-stream
+  // — while Shop World's opened in the viewer.
+  //
+  // If the queue cannot be reached the floor never stops: the label opens as a
+  // PDF like it used to.
+  const PRINT_API = "/.netlify/functions/frm-print";
+  const PRINT_FOLLOW_MS = 45000;       // how long the app keeps an eye on a job
+  const PRINT_AGENT_IDLE_MS = 20000;   // nothing claimed by then → the agent is probably closed
+
+  async function printApi(method, params) {
+    const r = method === "GET"
+      ? await fetch(`${PRINT_API}?${new URLSearchParams(params)}`)
+      : await fetch(PRINT_API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(params) });
+    const j = await readJson(r);
+    if (!r.ok) {
+      const e = new Error(j.message || j.error || `HTTP ${r.status}`);
+      e.code = j.error;
+      e.httpStatus = r.status;
+      throw e;
+    }
+    return j;
+  }
+
+  async function queueLabel(row) {
+    const j = await printApi("POST", { action: "queue_print", kind: "dropship_label", ref_id: row.id, copies: 1, actor: state.operator });
+    return j.job;
+  }
+
+  // "The queue itself is unusable" (network, server, session, kind not allowed
+  // yet) as opposed to "this one order cannot be printed" (no PDF, voided).
+  function queueIsDown(e) {
+    return !e.httpStatus || e.httpStatus >= 500 || e.httpStatus === 401 || e.httpStatus === 403 || e.httpStatus === 405 ||
+           (e.httpStatus === 400 && !/ref_id/i.test(e.message || ""));
+  }
+
+  async function labelBytes(row) {
+    const j = await apiGet({ action: "label", id: row.id });
+    if (!j.url) throw new Error("no label PDF");
+    const r = await fetch(j.url);
+    if (!r.ok) throw new Error(`download failed (HTTP ${r.status})`);
+    return r.arrayBuffer();
+  }
+
+  // Opens one label, or several merged, ALWAYS handed to the browser as
+  // application/pdf whatever type it was stored with (see the note above).
+  // The window opens before the first await, so it counts as part of the click.
+  async function openLabelsAsPdf(rows) {
+    if (!rows || !rows.length) return;
+    const win = window.open("", "_blank");
+    try {
+      let bytes;
+      if (rows.length === 1) {
+        bytes = await labelBytes(rows[0]);
+      } else {
+        if (!window.PDFLib) throw new Error("pdf-lib not loaded — check network");
+        const { PDFDocument } = window.PDFLib;
+        const merged = await PDFDocument.create();
+        for (const r of rows) {
+          try {
+            const src = await PDFDocument.load(await labelBytes(r), { ignoreEncryption: true });
+            (await merged.copyPages(src, src.getPageIndices())).forEach(p => merged.addPage(p));
+          } catch (e) {
+            console.error(`label ${r.tracking_number}:`, e);
+          }
+        }
+        if (!merged.getPageCount()) throw new Error("no label could be loaded");
+        bytes = await merged.save();
+      }
+      const url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+      setTimeout(() => URL.revokeObjectURL(url), 120000);
+      if (win) { win.location.href = url; return; }
+      if (!window.open(url, "_blank")) {
+        window._toastPdfUrl = url;
+        toastAction(`Pop-up blocked. ${toastBtn("Open label", "window.open(window._toastPdfUrl, '_blank')")}`, { ms: 15000 });
+      }
+    } catch (e) {
+      if (win) win.close();
+      toast("Could not open the label: " + e.message, { error: true });
+    }
+  }
+
+  // Keeps an eye on queued jobs and tells the operator how it went, so nobody
+  // has to walk to the PC to find out.
+  async function followPrintJobs(entries) {
+    const ids = entries.map(e => e.job.id);
+    const t0 = Date.now();
+    let jobs = [];
+    while (Date.now() - t0 < PRINT_FOLLOW_MS) {
+      await new Promise(r => setTimeout(r, 2000));
+      try { jobs = (await printApi("GET", { action: "jobs_status", ids: ids.join(",") })).jobs || []; }
+      catch (e) { continue; }
+      if (!jobs.some(j => j.status === "queued" || j.status === "printing")) break;
+      if (Date.now() - t0 > PRINT_AGENT_IDLE_MS && jobs.every(j => j.status === "queued")) break;
+    }
+    const byId = Object.fromEntries(jobs.map(j => [j.id, j]));
+    const st = id => (byId[id] || {}).status;
+    const done    = entries.filter(e => st(e.job.id) === "done");
+    const failed  = entries.filter(e => st(e.job.id) === "failed" || st(e.job.id) === "cancelled");
+    const waiting = entries.filter(e => !st(e.job.id) || st(e.job.id) === "queued" || st(e.job.id) === "printing");
+    window._printToast = { failed, waiting };
+    const pl = n => (n === 1 ? "" : "s");
+
+    if (failed.length) {
+      const why = (byId[failed[0].job.id] || {}).error || "unknown error";
+      toastAction(`⚠️ ${failed.length} label${pl(failed.length)} did not print: ${escapeHtml(why)}
+        ${toastBtn("Retry", "retryFailedPrints()")}${toastBtn("Open PDF", "openPdfFromToast('failed')")}`, { error: true, ms: 20000 });
+      return;
+    }
+    if (waiting.length) {
+      toastAction(`⏳ ${waiting.length} label${pl(waiting.length)} still waiting for the printer — is the Print Agent open on the warehouse PC?
+        ${toastBtn("Open PDF", "openPdfFromToast('waiting')")}`, { error: true, ms: 20000 });
+      return;
+    }
+    const msg = `✓ Printed ${done.length} label${pl(done.length)}.`;
+    const fresh = done.map(e => state.rows.find(r => r.id === e.row.id) || e.row);
+    if (!offerLinkOutbound(fresh, msg)) toast(msg);
+  }
+
+  window.retryFailedPrints = async function () {
+    const st = window._printToast;
+    if (!st || !st.failed.length) return;
+    $("#toast").classList.remove("show");
+    try {
+      await Promise.all(st.failed.map(e => printApi("POST", { action: "requeue_job", job_id: e.job.id })));
+      toast(`🖨 Sent to the printer again · ${st.failed.length}`, { ms: 4000 });
+      followPrintJobs(st.failed);
+    } catch (e) {
+      toast("Retry failed: " + e.message, { error: true });
+    }
+  };
+  window.openPdfFromToast = function (which) {
+    const st = window._printToast;
+    if (!st) return;
+    $("#toast").classList.remove("show");
+    openLabelsAsPdf((st[which] || []).map(e => e.row));
+  };
+
+  // ─── Print label (single row): queue it + mark labeled ─────────────────
   async function printAndLabel(id) {
     if (!requireOperator()) return;
     const row = state.rows.find(r => r.id === id);
     if (!row) return;
+    if (!row.label_url) { toast("This order has no label PDF", { error: true }); return; }
 
+    let job = null;
     try {
-      // Open the PDF first (user-triggered, so popup blocker is OK).
-      const j = await apiGet({ action: "label", id });
-      if (!j.url) throw new Error("No label URL");
-      window.open(j.url, "_blank");
-
-      // If already labeled or later, we don't transition back.
-      if (row.status === "received") {
-        await doAction(id, "label");
-      }
-
-      // After printing a single label, offer to link the outbound (Q2 = A).
-      // Refresh the row from state to get the updated status.
-      setTimeout(() => {
-        const cur = state.rows.find(r => r.id === id) || row;
-        offerLinkOutbound([cur]);
-      }, 1500);
+      job = await queueLabel(row);
     } catch (e) {
-      toast("Print failed: " + e.message, { error: true });
+      if (!queueIsDown(e)) { toast(`Cannot print: ${e.message}`, { error: true, ms: 6000 }); return; }
+      console.warn("print queue unavailable — opening the PDF instead:", e.message);
+      openLabelsAsPdf([row]);
+    }
+
+    // If already labeled or later, we don't transition back.
+    if (row.status === "received") await doAction(id, "label");
+
+    if (job) {
+      toast(`🖨 Sent to the printer · ${shortTracking(row.outbound_tracking || row.tracking_number)}`, { ms: 4000 });
+      followPrintJobs([{ row, job }]);
+    } else {
+      toast("Print agent unavailable — the label opened as a PDF", { error: true, ms: 6000 });
+      setTimeout(() => offerLinkOutbound([state.rows.find(r => r.id === id) || row]), 1500);
     }
   }
   window.printAndLabel = printAndLabel;
@@ -2182,8 +2347,87 @@
 
   $("#batchClearBtn").addEventListener("click", clearBatchSelection);
 
-  // Main batch print flow: fetch signed URLs in parallel → download PDFs → merge with pdf-lib → open
+  // Day 12: batch print queues one job per label, in order, so the agent
+  // prints them in the order they were selected. Same labeled transition as
+  // before. If nothing at all can be queued, the old merged-PDF flow below
+  // runs instead — the floor is never blocked by the agent.
   async function batchPrint() {
+    if (!requireOperator()) return;
+    if (state.batchSelection.size === 0) return;
+
+    const ids = Array.from(state.batchSelection);
+    const rows = ids.map(id => state.rows.find(r => r.id === id)).filter(Boolean);
+    if (rows.length === 0) return;
+    const toPrint = rows.filter(isBatchPrintable);
+    if (toPrint.length === 0) {
+      toast("Selected rows are no longer printable", { error: true });
+      return;
+    }
+    if (toPrint.length !== rows.length) {
+      toast(`${rows.length - toPrint.length} rows skipped (not printable)`);
+    }
+
+    const bar = $("#batchBar");
+    const btn = $("#batchActionBtn");
+    bar.classList.add("busy");
+    const origLabel = btn.textContent;
+    const queued = [];
+    const refused = [];
+    try {
+      for (const r of toPrint) {
+        btn.textContent = `🖨 Sending ${queued.length + refused.length + 1}/${toPrint.length}…`;
+        try {
+          queued.push({ row: r, job: await queueLabel(r) });
+        } catch (e) {
+          if (queueIsDown(e) && queued.length === 0) {
+            console.warn("print queue unavailable — using the merged PDF:", e.message);
+            bar.classList.remove("busy");
+            btn.textContent = origLabel;
+            toast("Print agent unavailable — opening the labels as one PDF", { error: true, ms: 6000 });
+            await batchPrintAsPdf();
+            return;
+          }
+          refused.push({ row: r, err: e.message });
+        }
+      }
+
+      // Mark each 'received' row as 'labeled' (same rule as the single print).
+      btn.textContent = `✓ Marking ${queued.length} labeled…`;
+      const toLabel = queued.map(q => q.row).filter(r => r.status === "received");
+      const labelResults = await Promise.all(toLabel.map(r =>
+        apiPost({ action: "label", id: r.id, operator: state.operator })
+          .then(j => ({ row: r, ok: true, updated: j.row }))
+          .catch(e => ({ row: r, ok: false, err: e.message }))
+      ));
+      for (const lr of labelResults) {
+        if (lr.ok && lr.updated) {
+          const idx = state.rows.findIndex(x => x.id === lr.row.id);
+          if (idx >= 0) state.rows[idx] = { ...state.rows[idx], ...lr.updated };
+        }
+      }
+      const labelFailures = labelResults.filter(l => !l.ok).length;
+
+      clearBatchSelection();
+      renderRows();
+      renderCounts();
+
+      let msg = `🖨 ${queued.length} label${queued.length === 1 ? "" : "s"} sent to the printer`;
+      if (refused.length) msg += ` · ${refused.length} refused (${refused[0].err})`;
+      if (labelFailures) msg += ` · ${labelFailures} failed to mark labeled`;
+      toast(msg, { error: !!(refused.length || labelFailures), ms: 6000 });
+      if (queued.length) followPrintJobs(queued);
+    } catch (e) {
+      console.error("Batch print error", e);
+      toast("Batch print failed: " + e.message, { error: true });
+    } finally {
+      bar.classList.remove("busy");
+      btn.textContent = origLabel;
+    }
+  }
+
+  // Previous flow, kept as the fallback: fetch signed URLs in parallel →
+  // download PDFs → merge with pdf-lib → open.
+  async function batchPrintAsPdf() {
     if (!requireOperator()) return;
     if (state.batchSelection.size === 0) return;
 
@@ -2522,32 +2766,21 @@
 
   // Triggered after a successful batch print or single print.
   // shows toast with "🔗 Link outbound trackings now" button (Opción B = optional flow).
-  function offerLinkOutbound(rows) {
-    if (!rows || rows.length === 0) return;
+  function offerLinkOutbound(rows, prefix = "") {
+    if (!rows || rows.length === 0) return false;
     // Filter to only rows that ended up in 'received' or 'labeled' state and
     // don't already have an outbound_tracking — those are the ones that need linking.
     const eligible = rows.filter(r => {
       const cur = state.rows.find(x => x.id === r.id) || r;
       return (cur.status === "received" || cur.status === "labeled") && !cur.outbound_tracking;
     });
-    if (eligible.length === 0) return; // nothing to link
+    if (eligible.length === 0) return false; // nothing to link
 
-    // Show a toast with an action button (custom — toast() doesn't support actions
-    // by default, so we render directly into the toast element).
-    const t = $("#toast");
-    if (!t) return;
-    t.innerHTML = `
-      🔗 ${eligible.length} label${eligible.length === 1 ? "" : "s"} ready to link to outbound trackings.
-      <button onclick="openLinkOutboundFromToast()" style="margin-left:10px; padding:4px 12px; background:#fff; color:#1f2937; border:0; border-radius:6px; font-weight:600; cursor:pointer; font-family:inherit;">
-        Link now →
-      </button>
-    `;
-    t.classList.add("show");
-    // Stash for the button onclick
+    // Stash for the button onclick. 12 s: longer than a plain toast, time to click.
     window._toastLinkRows = eligible;
-    // Auto-hide after 12s (longer than default toast — gives time to click)
-    clearTimeout(window._toastTimer);
-    window._toastTimer = setTimeout(() => { t.classList.remove("show"); }, 12000);
+    toastAction(`${prefix ? escapeHtml(prefix) + " " : ""}🔗 ${eligible.length} label${eligible.length === 1 ? "" : "s"} ready to link to outbound trackings.
+      ${toastBtn("Link now →", "openLinkOutboundFromToast()")}`, { ms: 12000 });
+    return true;
   }
   window.openLinkOutboundFromToast = function () {
     const rows = window._toastLinkRows || [];
@@ -3561,14 +3794,11 @@
     }
   }
 
-  // Open the PDF without changing status (preview mode).
-  async function openLabelOnly(id) {
-    try {
-      const j = await apiGet({ action: "label", id });
-      if (j.url) window.open(j.url, "_blank");
-    } catch (e) {
-      toast("Failed to open label: " + e.message, { error: true });
-    }
+  // Open the PDF without changing status (preview mode). Day 12: always as a
+  // PDF, whatever type it was stored with — LN Store's used to download.
+  function openLabelOnly(id) {
+    const row = state.rows.find(r => r.id === id) || { id };
+    openLabelsAsPdf([row]);
   }
   window.openLabelOnly = openLabelOnly;
   window.doAction = doAction;
@@ -3913,11 +4143,20 @@
         ...(c.errors || []).map(e => `${c.client_code}: ${e.error}`),
         ...(c.fatal ? [`${c.client_code}: ${c.fatal}`] : [])
       ]);
+      // Day 11: an orphan filed under the wrong client is moved by its owner's
+      // email. Say so, so a misfile is visible instead of silently fixed.
+      const nameOf = (id, code) => (state.clients.find(c => c.client_id === id || (code && c.client_code === code)) || {}).display_name || code || "?";
+      const moved = clients.flatMap(c => (c.processed || [])
+        .filter(p => p.reassigned_from || p.reassigned_from_id)
+        .map(p => `${nameOf(p.reassigned_from_id, null)} → ${nameOf(null, c.client_code)}`));
+      const movedNote = moved.length
+        ? ` · ${moved.length} orphan${moved.length === 1 ? "" : "s"} moved to the right client (${moved[0]})`
+        : "";
       if (errList.length) {
         console.error("Sync errors:", errList);
-        toast(`Sync done · ${totalProcessed} processed · ${errList.length} error${errList.length === 1 ? "" : "s"} — ${errList[0].replace(/\s+/g, " ").slice(0, 160)}`, { error: true, ms: 10000 });
+        toast(`Sync done · ${totalProcessed} processed${movedNote} · ${errList.length} error${errList.length === 1 ? "" : "s"} — ${errList[0].replace(/\s+/g, " ").slice(0, 160)}`, { error: true, ms: 10000 });
       } else {
-        toast(`Sync done · ${totalProcessed} processed`);
+        toast(`Sync done · ${totalProcessed} processed${movedNote}`, moved.length ? { ms: 9000 } : {});
       }
       await loadRows();
       // New orders get their packaging suggestion a little later (background).
@@ -3982,15 +4221,28 @@
     _pendingOrphanTracking = tracking;
     $("#orphanTracking").textContent = tracking;
     $("#orphanNotes").value = "";
-    // Populate client select from state.clients
+    // Day 11 (2026-12-16): NO default client. The list is sorted by name, so
+    // with no filter the first client (LN Store) came preselected and the focus
+    // sat on "Create orphan": one Enter — or the Enter a scanner sends — filed
+    // the box under LN Store. Two Shop World boxes landed there in December.
+    // The client must now be picked on purpose; the button stays disabled
+    // until it is. The active list filter is not used as a default either:
+    // a filter left on from earlier is exactly how a box gets misfiled.
     const sel = $("#orphanClientSelect");
-    sel.innerHTML = state.clients.map(c =>
-      `<option value="${c.client_id}">${escapeHtml(c.display_name)}</option>`
-    ).join("");
-    // Default to active client if one is selected
-    if (state.activeClient) sel.value = state.activeClient;
+    sel.innerHTML = `<option value="" selected disabled>— Choose client —</option>` +
+      state.clients.map(c =>
+        `<option value="${c.client_id}">${escapeHtml(c.display_name)}</option>`
+      ).join("");
+    sel.value = "";
+    $("#orphanConfirmBtn").disabled = true;
     $("#orphanModal").classList.add("open");
-    setTimeout(() => $("#orphanConfirmBtn").focus(), 60);
+    // Focus goes to the dialog itself, not to a control: a scanner firing into
+    // a focused <select> would pick a client by type-ahead, and into the button
+    // it would confirm. Neither may happen without a deliberate tap.
+    setTimeout(() => {
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+      $("#orphanModal .modal-box").focus();
+    }, 60);
   }
   function closeOrphanModal() {
     $("#orphanModal").classList.remove("open");
@@ -3998,6 +4250,9 @@
     setTimeout(() => $("#scan").focus(), 40);
   }
   window.closeOrphanModal = closeOrphanModal;
+  $("#orphanClientSelect").addEventListener("change", () => {
+    $("#orphanConfirmBtn").disabled = !$("#orphanClientSelect").value;
+  });
   $("#orphanConfirmBtn").addEventListener("click", async () => {
     if (!_pendingOrphanTracking) return;
     if (!requireOperator()) return;
@@ -4030,7 +4285,7 @@
         toast("Failed: " + e.message, { error: true });
       }
     } finally {
-      $("#orphanConfirmBtn").disabled = false;
+      $("#orphanConfirmBtn").disabled = !$("#orphanClientSelect").value;
     }
   });
 
