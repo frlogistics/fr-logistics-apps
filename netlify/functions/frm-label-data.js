@@ -5,6 +5,10 @@
 //
 // GET ?type=inbound|pallet|release&id=<uuid>
 //
+// An inbound row that is a piece of a load (wh_inbound_loads, 17-dic-2026)
+// also returns `piece: {no, total, extra, unit}` and label.html prints
+// "3 / 20" big at the top.
+//
 // Deliberately narrow: it returns only the handful of fields that fit on a 4x6
 // and nothing else. No client list, no totals, no way to walk the warehouse
 // from one id.
@@ -71,7 +75,7 @@ exports.handler = async (event) => {
 
     if (type === 'inbound') {
       const rows = await sb(
-        `shipments_general?id=eq.${enc(id)}&select=id,tracking,client,type,carrier,direction,notes,created_at,received_at&limit=1`
+        `shipments_general?id=eq.${enc(id)}&select=id,tracking,client,type,carrier,direction,notes,created_at,received_at,load_id,piece_no,piece_unit&limit=1`
       );
       const s = rows && rows[0];
       if (!s) return res(404, { error: 'NOT_FOUND', message: 'Shipment not found.' });
@@ -81,6 +85,41 @@ exports.handler = async (event) => {
           message: 'Outbound packages carry the carrier label. FR does not print a second one.',
         });
       }
+
+      // A piece of a load (17-dic-2026): "3 / 20" is the point of the label,
+      // big enough to read from a forklift. The total is read from the load
+      // NOW, so a reprint after fixing the BOL total shows the right number.
+      // The QR keeps carrying the piece code, like every inbound label, so a
+      // scan in Lookup lands on this pallet.
+      if (s.load_id) {
+        const loads = await sb(
+          `wh_inbound_loads?id=eq.${enc(s.load_id)}&select=load_code,reference,expected_pieces,piece_unit&limit=1`
+        );
+        const L = loads && loads[0];
+        if (L) {
+          const unit = (s.piece_unit || L.piece_unit) === 'box' ? 'box' : 'pallet';
+          return res(200, {
+            tag: unit === 'box' ? 'BOX' : 'PALLET',
+            client: s.client,
+            code: s.tracking,
+            piece: {
+              no: s.piece_no,
+              total: L.expected_pieces,
+              extra: Number(s.piece_no) > Number(L.expected_pieces),
+              unit,
+            },
+            meta: [
+              { label: 'Ref',      value: short(scalar(L.reference), 24) || '—' },
+              { label: 'Load',     value: scalar(L.load_code) },
+              { label: 'Type',     value: scalar(s.type).replace(/^Inbound\s*/i, '').replace(/[()]/g, '') },
+              { label: 'Received', value: day(s.received_at || s.created_at) },
+            ],
+            qr: s.tracking,
+            hint: `Scan to look this ${unit} up in FR Mobile.`,
+          });
+        }
+      }
+
       return res(200, {
         tag: 'INBOUND',
         client: s.client,

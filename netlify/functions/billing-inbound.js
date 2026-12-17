@@ -4,6 +4,9 @@
 // v2 (2026-04-28): Captures Outbound (Shipment) packages separately from
 // drop-shipments, so all outbound packages get counted correctly.
 //
+// v4 (2026-12-17): pallets received as pieces of an inbound load are counted
+// in `palletCount` (INB_PALLET) instead of `count` (INB_CARTON).
+//
 // v3 (2026-05-04): Date filters now use Miami timezone (America/New_York)
 // instead of UTC, so rows created at the boundary of a billing period
 // (Sun night / Mon morning) are bucketed in the correct invoice week.
@@ -67,7 +70,7 @@ exports.handler = async (event) => {
 
   const buildUrl = (direction, typeCondition, billedCondition) => {
     const parts = [
-      `select=id,direction,type,client,billing_id`,
+      `select=id,direction,type,client,billing_id,piece_unit`,
       clientFilter,
       `&direction=eq.${direction}`,
       typeCondition,
@@ -101,11 +104,21 @@ exports.handler = async (event) => {
       return { statusCode: failed.status, headers: h, body: JSON.stringify({ error: await failed.text() }) };
     }
 
-    const [u_inGen, u_rma, u_inDrop, u_outShip, u_outDrop, b_inGen, b_rma, b_inDrop, b_outShip, b_outDrop] =
+    const [u_inAll, u_rma, u_inDrop, u_outShip, u_outDrop, b_inAll, b_rma, b_inDrop, b_outShip, b_outDrop] =
       await Promise.all(allRes.map(r => r.json()));
 
+    // v4 (2026-12-17): a pallet received as a piece of an inbound LOAD (FR
+    // Mobile → Loads, piece_unit='pallet') is charged as a pallet (INB_PALLET),
+    // not as one more package. It leaves `count` (INB_CARTON) and goes to
+    // `palletCount`. Boxes of a load, and every other row, count as before.
+    const isPallet = (r) => r.piece_unit === 'pallet';
+    const u_inGen = u_inAll.filter(r => !isPallet(r));
+    const b_inGen = b_inAll.filter(r => !isPallet(r));
+    const u_inPal = u_inAll.filter(isPallet);
+    const b_inPal = b_inAll.filter(isPallet);
+
     let billedInvoices = [];
-    const billedRows = [...b_inGen, ...b_rma, ...b_inDrop, ...b_outShip, ...b_outDrop];
+    const billedRows = [...b_inAll, ...b_rma, ...b_inDrop, ...b_outShip, ...b_outDrop];
     if (billedRows.length) {
       try {
         const billingIds = new Set(billedRows.map(r => r.billing_id).filter(Boolean));
@@ -123,6 +136,7 @@ exports.handler = async (event) => {
       headers: h,
       body: JSON.stringify({
         count: u_inGen.length,
+        palletCount: u_inPal.length,
         rmaCount: u_rma.length,
         dropShipCount: u_outDrop.length,
         inboundDropshipCount: u_inDrop.length,
@@ -130,6 +144,7 @@ exports.handler = async (event) => {
         outboundDropshipCount: u_outDrop.length,
         billed: {
           count: b_inGen.length,
+          palletCount: b_inPal.length,
           rmaCount: b_rma.length,
           dropShipCount: b_outDrop.length,
           inboundDropshipCount: b_inDrop.length,
@@ -139,6 +154,7 @@ exports.handler = async (event) => {
         },
         total: {
           count: u_inGen.length + b_inGen.length,
+          palletCount: u_inPal.length + b_inPal.length,
           rmaCount: u_rma.length + b_rma.length,
           dropShipCount: u_outDrop.length + b_outDrop.length,
           inboundDropshipCount: u_inDrop.length + b_inDrop.length,

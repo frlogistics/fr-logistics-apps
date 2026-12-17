@@ -914,6 +914,7 @@ async function loadBilling() {
   let ppStandard    = 0;
   let ppOversized   = 0;
   let inboundCount  = 0;
+  let palletCount   = 0;      // 2026-12-17: pallets received as loads in FR Mobile → INB_PALLET
   let rmaCount      = 0;
   let dropCount     = 0;
   let carrierCost   = 0;
@@ -1052,11 +1053,12 @@ async function loadBilling() {
     if (res.ok) {
       const d     = await res.json();
       inboundCount = d.count         || 0;
+      palletCount  = d.palletCount   || 0;
       rmaCount     = d.rmaCount      || 0;
       dropCount    = d.dropShipCount || 0;
       outboundCount        = d.outboundCount        || 0;
       inboundDropshipCount = d.inboundDropshipCount || 0;
-      if (d.billed && (d.billed.count || d.billed.rmaCount || d.billed.dropShipCount)) {
+      if (d.billed && (d.billed.count || d.billed.palletCount || d.billed.rmaCount || d.billed.dropShipCount)) {
         billedInfo = d.billed;
       }
     }
@@ -1238,6 +1240,13 @@ async function loadBilling() {
     if (l.id === 'pick_pack_st')       { l.qty = ppStandard;  l.auto = true; }
     if (l.id === 'pick_pack_ov')       { l.qty = ppOversized; l.auto = true; }
     if (l.id === 'inbound_carton')     l.qty = inboundCount;
+    // 2026-12-17: pallets received as a load in FR Mobile (Loads) arrive here
+    // already counted — they are no longer in inboundCount (billing-inbound v4).
+    if (l.id === 'inbound_pallet' && palletCount > 0) {
+      l.qty  = palletCount;
+      l.auto = true;
+      l.tip  = `${palletCount} pallet(s) received as loads in FR Mobile`;
+    }
     if (l.id === 'return_proc')        l.qty = rmaCount;
     if (l.id === 'drop_shipment') {
       l.qty = dropCount;
@@ -1293,7 +1302,11 @@ async function loadBilling() {
       // 12 returns instead of 38. These lines keep the client's rate.
       const ADDITIVE = new Set(['pick_pack_sm', 'pick_pack_st', 'pick_pack_ov',
                                 'inbound_carton', 'return_proc', 'drop_shipment', 'ds_intake']);
-      const isAdd = ADDITIVE.has(l.id);
+      // 2026-12-17: when pallets came as loads (counted by the portal), a pallet
+      // logged by hand in the Services Log adds to them instead of replacing
+      // them. With no loads in the period the line works exactly as before
+      // (log quantity AND log rate).
+      const isAdd = ADDITIVE.has(l.id) || (l.id === 'inbound_pallet' && palletCount > 0);
       const baseQty = isAdd ? (l.qty || 0) : 0;
       const baseSrc = isPP ? 'ShipStation' : 'Portal';
       l.qty  = isAdd ? baseQty + e.qty : e.qty;
@@ -1456,8 +1469,9 @@ async function loadBilling() {
       (labelOnlyInfo ? ` (carrier ${fc(labelOnlyInfo.carrierCost)})` : '') +
       ` — only their Pick &amp; Pack is billed now (included in the tiers).`;
   }
-  const fullStatus = `${ssStatus}${scopeLbl}<br>Inbound: <b>${inboundCount}</b> · RMA: <b>${rmaCount}</b> · Drop-Ship: <b>${dropCount}</b>${outLbl}${slLbl}${rtnLbl}${wmsLbl}${mixWarn}${svcWarn}`;
-  setStatus(fullStatus, ordersCount > 0 || inboundCount > 0 || rmaCount > 0 || dropCount > 0 || outboundCount > 0 || returnsData.labelCount > 0 ? 'ok' : 'warn');
+  const palLbl = palletCount > 0 ? ` · Pallets: <b>${palletCount}</b>` : '';
+  const fullStatus = `${ssStatus}${scopeLbl}<br>Inbound: <b>${inboundCount}</b>${palLbl} · RMA: <b>${rmaCount}</b> · Drop-Ship: <b>${dropCount}</b>${outLbl}${slLbl}${rtnLbl}${wmsLbl}${mixWarn}${svcWarn}`;
+  setStatus(fullStatus, ordersCount > 0 || inboundCount > 0 || palletCount > 0 || rmaCount > 0 || dropCount > 0 || outboundCount > 0 || returnsData.labelCount > 0 ? 'ok' : 'warn');
 
   // Update Shipping Label Fee panel
   g('ssCarrierCost').textContent    = fc(carrierCost);
@@ -1480,6 +1494,7 @@ async function loadBilling() {
   const billedParts = [];
   if (billedInfo) {
     if (billedInfo.count)         billedParts.push(`${billedInfo.count} inbound`);
+    if (billedInfo.palletCount)   billedParts.push(`${billedInfo.palletCount} pallet(s)`);
     if (billedInfo.rmaCount)      billedParts.push(`${billedInfo.rmaCount} RMA`);
     if (billedInfo.dropShipCount) billedParts.push(`${billedInfo.dropShipCount} drop-shipments`);
   }

@@ -85,7 +85,10 @@ const SERVICE_CATALOG = [
   // ── INBOUND (from warehouse log via billing-inbound) ─────────────────────
   { code: 'INB_CARTON',    qbo_name: 'Inbound Fees Packages',                      name: 'Inbound Receiving — Packages',        unit: 'cartons',        source: 'inbound',     auto_qty: 'count' },
   { code: 'INB_DROP',      qbo_name: 'Inbound-Dropshipment',                       name: 'Inbound Drop-Shipment',               unit: 'pkg',            source: 'inbound',     auto_qty: 'inboundDropshipCount', optional: true },
-  { code: 'INB_PALLET',    qbo_name: 'Inbound Fees Pallets',                       name: 'Inbound — Pallets',                   unit: 'pallet',         source: 'manual',      optional: true },
+  // auto_add (2026-12-17): pallets received as inbound loads in FR Mobile are
+  // counted by billing-inbound (palletCount) and added to whatever the
+  // Services Log carries for this line. They are no longer part of `count`.
+  { code: 'INB_PALLET',    qbo_name: 'Inbound Fees Pallets',                       name: 'Inbound — Pallets',                   unit: 'pallet',         source: 'manual',      optional: true, auto_add: 'palletCount' },
   { code: 'INB_FLOOR',     qbo_name: 'Inbound Floor-Load',                         name: 'Inbound — Pallet Floor-Load',         unit: 'pallet',         source: 'manual',      optional: true },
   { code: 'INB_ECO',       qbo_name: 'In&Out-Eco',                                 name: 'Inbound — EcoPack+',                  unit: 'pkg',            source: 'manual',      optional: true },
   { code: 'INB_XDOCK_PKG', qbo_name: 'CD-Inbound-Pkg',                             name: 'Cross-Docking (package)',             unit: 'pkg',            source: 'manual',      optional: true },
@@ -206,6 +209,7 @@ async function getPreview(params, event) {
     ppStandard:            ssData.ppStandard || 0,
     ppOversized:           ssData.ppOversized || 0,
     count:                 inbData.count || 0,
+    palletCount:           inbData.palletCount || 0,
     rmaCount:              inbData.rmaCount || 0,
     inboundDropshipCount:  inbData.inboundDropshipCount || 0,
     outboundCount:         inbData.outboundCount || 0,
@@ -357,6 +361,14 @@ function buildLineItem(svc, rateCard, sources, servicesByCode, client) {
       detail = `${sl.entry_count || 1} ${(sl.entry_count || 1) === 1 ? 'entry' : 'entries'} logged`;
       hasMovement = true;
       fromLog = true;
+    }
+    // Counted by the warehouse log itself (e.g. pallets of inbound loads):
+    // added on top of any Services Log quantity, never instead of it.
+    const auto = svc.auto_add ? (sources[svc.auto_add] || 0) : 0;
+    if (auto > 0) {
+      quantity = (fromLog ? quantity : 0) + auto;
+      detail = fromLog ? `${auto} from warehouse log (loads) + ${detail}` : `${auto} from warehouse log (loads)`;
+      hasMovement = true;
     }
   }
 
@@ -593,7 +605,7 @@ async function callShipStation(baseUrl, client, from, to) {
 }
 
 async function callInbound(baseUrl, clientId, clientName, from, to) {
-  const empty = { count: 0, rmaCount: 0, dropShipCount: 0, inboundDropshipCount: 0, outboundCount: 0, outboundDropshipCount: 0 };
+  const empty = { count: 0, palletCount: 0, rmaCount: 0, dropShipCount: 0, inboundDropshipCount: 0, outboundCount: 0, outboundDropshipCount: 0 };
   const url = `${baseUrl}/.netlify/functions/billing-inbound?client_id=${clientId}&client=${encodeURIComponent(clientName)}&start=${from}&end=${to}`;
   return await fetchSubFunction(url, empty);
 }

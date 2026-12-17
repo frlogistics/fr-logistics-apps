@@ -53,6 +53,8 @@ const ALLOWED_ORIGINS = [
 const COLUMNS = [
   'id', 'tracking', 'direction', 'carrier', 'type', 'client', 'client_id',
   'notes', 'received_at', 'created_at', 'photo_urls',
+  // A piece of an inbound load (17-dic-2026): which piece, of which load.
+  'load_id', 'piece_no', 'piece_unit',
 ].join(',');
 
 // Same normalization as portal-inbound.js (kept in sync by hand on purpose:
@@ -610,6 +612,34 @@ exports.handler = async (event) => {
       if (!owner && orders[0]) owner = orders[0].client;
     }
 
+    // Piece of a load → "Pallet 3 of 20 · LD-0007 · BOL …". Best effort: a
+    // failure here must not hide the log row.
+    let shipment = rows.length ? shape(rows[0], norm.tracking) : null;
+    if (shipment && rows[0].load_id) {
+      try {
+        const loads = await sbAny('wh_inbound_loads',
+          'load_code,reference,expected_pieces,piece_unit,status,close_note,created_by',
+          `id=eq.${encodeURIComponent(rows[0].load_id)}&limit=1`);
+        const L = loads && loads[0];
+        if (L) {
+          shipment.load = {
+            load_code: L.load_code,
+            reference: L.reference || '',
+            piece_no: rows[0].piece_no,
+            expected: L.expected_pieces,
+            unit: rows[0].piece_unit || L.piece_unit,
+            status: L.status,
+            close_note: L.close_note || '',
+          };
+          // Pieces carry the piece note, not the scanner breadcrumb: who
+          // received the load is on the load.
+          if (!shipment.operator) shipment.operator = L.created_by || '';
+        }
+      } catch (e) {
+        errors.push(`load: ${String(e.message || e)}`);
+      }
+    }
+
     const body = {
       found: rows.length > 0,
       found_any: rows.length > 0 || dropship.inbound.length > 0 || dropship.outbound.length > 0
@@ -630,7 +660,7 @@ exports.handler = async (event) => {
       carrier_guess: norm.carrier,
       tracking_url: trackingUrl(norm.tracking, norm.carrier),
       warning: norm.warning,
-      shipment: rows.length ? shape(rows[0], norm.tracking) : null,
+      shipment,
       // more than one row is unexpected (tracking is unique) but a suffix
       // match can legitimately return the same tracking under two spellings
       others: rows.slice(1).map((r) => shape(r, norm.tracking)),

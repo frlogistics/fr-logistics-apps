@@ -195,6 +195,21 @@
   .warnbox{background:#fff6e5;border:1px solid var(--amber);border-radius:12px;padding:10px 12px;font-size:13px;color:#7a5600;margin-bottom:10px}
   .sugg{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
   .sugg button{border:1.5px solid var(--line);background:var(--paper);color:var(--navy);border-radius:9px;padding:8px 10px;font-size:13px;font-weight:600;font-family:ui-monospace,Menlo,monospace}
+
+  /* Loads (17-dic-2026): N pallets/boxes from one client, received one by one */
+  .ld-count{display:flex;align-items:baseline;justify-content:center;gap:10px;margin:16px 0 0;
+            font-weight:800;font-variant-numeric:tabular-nums;color:var(--navy)}
+  .ld-count .n{font-size:68px;line-height:1}
+  .ld-count .of{font-size:30px;color:var(--muted)}
+  .ld-unit{text-align:center;font-size:13px;color:var(--muted);margin:4px 0 14px}
+  .btn.ld-big{width:100%;height:78px;font-size:20px;border-radius:16px}
+  .btn.ld-big.extra{background:var(--amber);color:#3d2b00}
+  .btn.ld-link{width:100%;height:46px;font-size:14px;margin:0 0 12px}
+  ul.scans li.ld-piece .pno{font-weight:800;font-size:16px;min-width:52px;color:var(--navy);font-variant-numeric:tabular-nums}
+  ul.scans li.ld-piece .pr{flex:0 0 auto;width:46px;height:38px;padding:0;font-size:17px;border-radius:10px}
+  .ld-note{border-radius:12px;padding:10px 12px;font-size:14px;font-weight:600;margin-bottom:12px;text-align:center}
+  .ld-note.ok{background:#e7f6ef;color:var(--green-d);border:1px solid var(--green)}
+  .ld-note.warn{background:#fff6e5;color:#7a5600;border:1px solid var(--amber)}
 </style>
 </head>
 <body>
@@ -272,11 +287,18 @@
           <span class="ic">♻️</span>
           <span><span class="nm">RMA</span><br><span class="sub">Inspect returns · OK or pallet</span></span>
         </button>
+        <!-- Loads (17-dic-2026) — last in the grid so no tile the floor already
+             knows changes place. Also reachable from the top of Receiving. -->
+        <button class="mod" data-go="load">
+          <span class="ic">🚛</span>
+          <span><span class="nm">Loads</span><br><span class="sub">Pallets / boxes · 1/20 labels</span></span>
+        </button>
       </div>
     </section>
 
     <!-- RECEIVING -->
     <section class="view" id="v-receiving">
+      <button class="btn ghost ld-link" id="rLoadBtn">🚛 A load of pallets or boxes? Receive it here</button>
       <div class="field">
         <label for="rClient">Client</label>
         <select id="rClient"><option value="">Loading…</option></select>
@@ -317,6 +339,88 @@
 
       <ul class="scans" id="rList"></ul>
       <div class="empty" id="rEmpty">No scans yet. The first one will show here.</div>
+    </section>
+
+    <!-- LOADS (17-dic-2026) — one delivery of N pallets or boxes from one
+         client (LTL truck, container). The BOL total goes in once; every tap on
+         "Receive" registers the next piece in the inbound log and prints its
+         label with "3 / 20" big next to the QR. Server: frm-loads.js -->
+    <section class="view" id="v-load">
+      <div id="ldHome">
+        <div class="lcard">
+          <div class="lc-code" style="font-size:16px;margin-bottom:12px">New load</div>
+          <div class="field">
+            <label for="ldClient">Client</label>
+            <select id="ldClient"><option value="">Loading…</option></select>
+          </div>
+          <div class="row2">
+            <div class="field">
+              <label for="ldType">Type</label>
+              <select id="ldType">
+                <option>Inbound (General)</option>
+                <option>Inbound (Amazon FBA)</option>
+                <option>Inbound (Prep Service)</option>
+                <option>Overstock</option>
+                <option>RMA (Returns)</option>
+                <option>Other</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="ldCarrier">Carrier</label>
+              <select id="ldCarrier">
+                <option>Other</option><option>Amazon</option><option>UPS</option>
+                <option>USPS</option><option>FedEx</option><option>Walmart</option>
+              </select>
+            </div>
+          </div>
+          <div class="seg" id="ldUnitSeg">
+            <button type="button" data-unit="pallet" class="on">Pallets</button>
+            <button type="button" data-unit="box">Boxes</button>
+          </div>
+          <div class="row2">
+            <div class="field">
+              <label for="ldExpected">Total on the BOL</label>
+              <input id="ldExpected" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="3" placeholder="e.g. 20" autocomplete="off">
+            </div>
+            <div class="field">
+              <label for="ldRef">BOL / PRO / container</label>
+              <input id="ldRef" type="text" placeholder="Scan or type" maxlength="80" autocomplete="off">
+            </div>
+          </div>
+          <button class="btn" id="ldStartBtn" style="width:100%;margin-top:4px">Start load</button>
+        </div>
+        <div class="lcard">
+          <div class="lc-code" style="font-size:15px;margin-bottom:10px">Open loads</div>
+          <ul class="lc-list" id="ldOpenList"></ul>
+          <div class="lc-empty" id="ldOpenEmpty">No open loads.</div>
+        </div>
+        <div class="lcard" id="ldRecentCard" hidden>
+          <div class="lc-code" style="font-size:15px;margin-bottom:10px">Closed in the last 24 h</div>
+          <ul class="lc-list" id="ldRecentList"></ul>
+        </div>
+      </div>
+
+      <div id="ldActive" hidden>
+        <div class="lcard" style="background:var(--navy);color:#fff">
+          <div class="lc-head" style="margin:0">
+            <div style="min-width:0">
+              <div class="lc-code" style="color:#fff;font-size:15px;word-break:break-word" id="ldCodeLbl">—</div>
+              <div class="lc-sub" style="color:#bcd" id="ldMeta">—</div>
+            </div>
+            <span class="lc-zone" id="ldStatus">OPEN</span>
+          </div>
+        </div>
+        <div class="ld-count"><span class="n" id="ldN">0</span><span class="of">/ <span id="ldTotal">0</span></span></div>
+        <div class="ld-unit" id="ldUnitLbl">pallets received</div>
+        <div class="ld-note" id="ldNote" hidden></div>
+        <button class="btn ld-big" id="ldRecvBtn">＋ Receive pallet 1</button>
+        <div class="row2" id="ldEditRow" style="margin:10px 0 12px">
+          <button class="btn ghost" id="ldUndoBtn">↶ Undo last</button>
+          <button class="btn ghost" id="ldTotalBtn">✎ Fix total</button>
+        </div>
+        <ul class="scans" id="ldList"></ul>
+        <div class="empty" id="ldEmpty">Nothing yet. Tap the button once for each one that comes off the truck.</div>
+      </div>
     </section>
 
     <!-- OUTBOUND -->
@@ -875,6 +979,11 @@
     <button class="btn ghost" id="cntBackLocBtn">Back to list</button>
     <button class="btn" id="cntCloseLocBtn">Location done ✓</button>
   </footer>
+  <footer class="acts" id="ldFoot" hidden>
+    <button class="btn ghost" id="ldLeaveBtn">Leave</button>
+    <button class="btn ghost" id="ldPrintAllBtn">🖨 All</button>
+    <button class="btn stop" id="ldCloseBtn">Close load</button>
+  </footer>
 </div>
 
 <div id="toast"></div>
@@ -962,6 +1071,7 @@ function go(view){
   $('foot').hidden=true; $('palFoot').hidden=true; $('fbaFoot').hidden=true;
   $('cntFoot').hidden=true; $('cntLocFoot').hidden=true;
   $('bxFoot').hidden=true; $('bxSealedFoot').hidden=true; $('kFoot').hidden=true;
+  $('ldFoot').hidden=true;
   if(view==='home'){bar.classList.remove('has-back');$('title').textContent='FR Mobile';detachCapture();}
   else{bar.classList.add('has-back');}
   if(view==='receiving'){$('title').textContent='Receiving';$('foot').hidden=false;attachCapture();refreshList();}
@@ -973,6 +1083,7 @@ function go(view){
   if(view==='count'){$('title').textContent='Stock Count';attachCapture();initCount();}
   if(view==='boxes'){$('title').textContent='Boxes';attachCapture();initBoxes();}
   if(view==='lookup'){$('title').textContent='Lookup';attachCapture();initLookup();}
+  if(view==='load'){$('title').textContent='Loads';attachCapture();initLoad();}
   if(view!=='receiving') S.pendingTracking=null;
   $('main').scrollTop=0;
 }
@@ -1021,7 +1132,7 @@ function onKey(e){
   if(isFormField(document.activeElement)) return;
   if(e.key==='Enter'){
     const code=capBuf.trim();
-    if(code){ if(S.view==='locations') lookupScan(code); else if(S.view==='inventory') inventoryScan(code); else if(S.view==='pallets') palletScan(code); else if(S.view==='fba') fbaScan(code); else if(S.view==='count') countScan(code); else if(S.view==='boxes') boxScan(code); else if(S.view==='lookup') lookupTracking(code); else commitScan(code); }
+    if(code){ if(S.view==='locations') lookupScan(code); else if(S.view==='inventory') inventoryScan(code); else if(S.view==='pallets') palletScan(code); else if(S.view==='fba') fbaScan(code); else if(S.view==='count') countScan(code); else if(S.view==='boxes') boxScan(code); else if(S.view==='lookup') lookupTracking(code); else if(S.view==='load') loadScan(code); else commitScan(code); }
     capBuf=''; e.preventDefault(); return;
   }
   if(e.key.length===1){ capBuf+=e.key; clearTimeout(capTimer); capTimer=setTimeout(()=>{capBuf='';},120); }
@@ -3435,7 +3546,8 @@ function renderLookupCard(j){
         <li><div class="cli" style="flex:0 0 78px">Carrier</div><div class="sku" style="font-family:inherit">${kEsc(r.carrier||'—')}</div></li>
         <li><div class="cli" style="flex:0 0 78px">${isOut?'Shipped':'Received'}</div><div class="sku" style="font-family:inherit;font-weight:500">${kWhen(r.received_at)}</div></li>
         <li><div class="cli" style="flex:0 0 78px">By</div><div class="sku" style="font-family:inherit;font-weight:500">${kEsc(r.operator||'—')}</div></li>
-        ${r.note?`<li><div class="cli" style="flex:0 0 78px">Note</div><div class="sku" style="font-family:inherit;font-weight:500">${kEsc(r.note)}</div></li>`:''}
+        ${r.load?`<li><div class="cli" style="flex:0 0 78px">Load</div><div class="sku" style="font-family:inherit;font-weight:700">${r.load.unit==='box'?'Box':'Pallet'} ${kEsc(r.load.piece_no)} of ${kEsc(r.load.expected)} · ${kEsc(r.load.load_code)}${r.load.reference?' · '+kEsc(r.load.reference):''}${r.load.status==='closed'?` <span style="font-weight:500;color:var(--muted)">· closed${r.load.close_note?' — '+kEsc(r.load.close_note):''}</span>`:''}</div></li>`:''}
+        ${r.note&&!r.load?`<li><div class="cli" style="flex:0 0 78px">Note</div><div class="sku" style="font-family:inherit;font-weight:500">${kEsc(r.note)}</div></li>`:''}
       </ul>
       ${photos}${others}${kExtras(j)}${link}
     </div>`;
@@ -3523,6 +3635,261 @@ function setBPad2(state,big,hint,code){
   $('b2Hint').textContent=hint||'Scan every product going into this box.';
 }
 
+/* ============================================================
+   LOADS (17-dic-2026) — an inbound of N pallets or boxes from one client.
+   GET/POST /frm-loads. One tap on "Receive" = the next piece registered in
+   the inbound log + its label queued, printing "3 / 20" big next to the QR.
+   The piece number is assigned in Postgres under a lock on the load, so a
+   double tap or a second handheld can never make two "pallet 4"; the button
+   is also locked while a request is in flight.
+   ============================================================ */
+const LD={ current:null, pieces:[], unit:'pallet', busy:false };
+const ldEsc=v=>String(v==null?'':v).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const ldWord=(u,n)=> u==='box' ? (n===1?'box':'boxes') : (n===1?'pallet':'pallets');
+const ldCap=s=>s.charAt(0).toUpperCase()+s.slice(1);
+const ldTime=iso=>{ try{ return new Date(iso).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'}); }catch(e){ return ''; } };
+
+async function ldApi(method, action, payload){
+  const url = method==='GET'
+    ? `${API_BASE}/frm-loads?${new URLSearchParams({action, ...(payload||{})})}`
+    : `${API_BASE}/frm-loads`;
+  const opts = method==='GET' ? {} : {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({action, actor:S.operator||'', ...(payload||{})})
+  };
+  const res=await fetch(url, opts);
+  const j=await res.json().catch(()=>({}));
+  if(!res.ok){ const e=new Error(j.message||j.error||('HTTP '+res.status)); e.code=j.error; e.data=j; throw e; }
+  return j;
+}
+
+function initLoad(){
+  if(LD.current) showLoadActive(); else showLoadHome();
+}
+
+function showLoadHome(){
+  LD.current=null; LD.pieces=[];
+  $('ldHome').hidden=false; $('ldActive').hidden=true; $('ldFoot').hidden=true;
+  refreshOpenLoads();
+}
+
+async function refreshOpenLoads(){
+  const ul=$('ldOpenList'), empty=$('ldOpenEmpty'), rul=$('ldRecentList');
+  ul.innerHTML=''; rul.innerHTML=''; empty.style.display='block'; empty.textContent='Loading…';
+  $('ldRecentCard').hidden=true;
+  try{
+    const j=await ldApi('GET','open');
+    const row=(l)=>{
+      const li=document.createElement('li');
+      li.innerHTML=`<div style="flex:1;min-width:0"><div class="sku">${ldEsc(l.load_code)} · ${ldEsc(l.client)}</div>`+
+        `<div class="cli">${ldEsc(l.reference||'no BOL ref')} · ${l.status==='closed'?ldEsc(l.close_note||'closed'):`${l.received} of ${l.expected} ${ldWord(l.piece_unit,2)}`}</div></div>`+
+        `<span class="qty">${l.received}/${l.expected}</span>`;
+      li.style.cursor='pointer';
+      li.onclick=()=>openLoad(l.id);
+      return li;
+    };
+    const open=j.open||[], recent=j.recent||[];
+    if(open.length){ empty.style.display='none'; open.forEach(l=>ul.appendChild(row(l))); }
+    else empty.textContent='No open loads.';
+    if(recent.length){ $('ldRecentCard').hidden=false; recent.forEach(l=>rul.appendChild(row(l))); }
+  }catch(e){ empty.textContent='Could not load the list: '+(e.message||'try again'); }
+}
+
+async function openLoad(id){
+  try{
+    const j=await ldApi('GET','get',{id});
+    LD.current=j.load; LD.pieces=j.pieces||[];
+    showLoadActive();
+  }catch(e){ feedback('err'); toast(e.message||'Could not open the load'); }
+}
+
+// Re-read the load from the server (another handheld may have added pieces,
+// or a request failed halfway).
+async function ldReload(){
+  if(!LD.current) return;
+  try{
+    const j=await ldApi('GET','get',{id:LD.current.id});
+    LD.current=j.load; LD.pieces=j.pieces||[];
+  }catch(e){ /* keep what we have */ }
+  renderLoad();
+}
+
+function showLoadActive(){
+  if(!LD.current) return showLoadHome();
+  $('ldHome').hidden=true; $('ldActive').hidden=false; $('ldFoot').hidden=false;
+  renderLoad();
+  setTimeout(focusCap,60);
+}
+
+function renderLoad(){
+  const L=LD.current; if(!L) return;
+  const n=LD.pieces.length, closed=L.status==='closed', u=L.piece_unit;
+  const typeShort=String(L.type||'').replace(/^Inbound\s*/i,'').replace(/[()]/g,'');
+  $('ldCodeLbl').textContent=`${L.load_code} · ${L.client}`;
+  $('ldMeta').textContent=[L.reference||'No BOL ref', typeShort, L.carrier].filter(Boolean).join(' · ');
+  $('ldStatus').textContent=closed?'CLOSED':'OPEN';
+  $('ldN').textContent=n; $('ldTotal').textContent=L.expected;
+  $('ldUnitLbl').textContent=`${ldWord(u,2)} received`;
+
+  const note=$('ldNote');
+  if(closed){ note.hidden=false; note.className='ld-note '+(n===L.expected?'ok':'warn'); note.textContent=`Closed · ${L.close_note||`${n} of ${L.expected} received`}`; }
+  else if(n>L.expected){ note.hidden=false; note.className='ld-note warn'; note.textContent=`${n-L.expected} over the BOL total of ${L.expected}`; }
+  else note.hidden=true;
+
+  const next=n+1, over=next>L.expected, btn=$('ldRecvBtn');
+  btn.hidden=closed; $('ldEditRow').hidden=closed;
+  btn.textContent = over ? `＋ Extra ${ldWord(u,1)} ${next} (BOL says ${L.expected})` : `＋ Receive ${ldWord(u,1)} ${next}`;
+  btn.classList.toggle('extra', over);
+  btn.disabled=LD.busy;
+  $('ldUndoBtn').disabled=LD.busy||!n;
+  $('ldTotalBtn').disabled=LD.busy;
+  $('ldCloseBtn').textContent=closed?'Reopen':'Close load';
+  $('ldCloseBtn').disabled=LD.busy;
+  $('ldPrintAllBtn').disabled=!n;
+
+  const ul=$('ldList'); ul.innerHTML='';
+  $('ldEmpty').style.display=n?'none':'block';
+  [...LD.pieces].sort((a,b)=>b.piece_no-a.piece_no).forEach(p=>{
+    const li=document.createElement('li'); li.className='ld-piece';
+    li.innerHTML=`<span class="pno">${p.piece_no}/${L.expected}</span><span class="code">${ldEsc(p.tracking)}</span>`+
+      `<span class="badge">${p.billed?'invoiced':ldEsc(ldTime(p.received_at))}</span>`;
+    const pb=document.createElement('button');
+    pb.className='btn ghost pr'; pb.textContent='🖨'; pb.title='Print this label again';
+    pb.onclick=e=>{ e.stopPropagation(); ldReprint([p.id], `${ldCap(ldWord(u,1))} ${p.piece_no}`); };
+    li.appendChild(pb); ul.appendChild(li);
+  });
+}
+
+async function ldStart(){
+  const sel=$('ldClient'), client=sel.value.trim();
+  const opt=sel.selectedOptions[0];
+  const client_id=(opt&&opt.dataset.id)||null;
+  if(!client){ feedback('err'); toast('Pick a client first'); return; }
+  const raw=($('ldExpected').value||'').trim();
+  const expected=/^\d{1,3}$/.test(raw)?parseInt(raw,10):NaN;
+  if(!(expected>=1&&expected<=999)){ feedback('err'); toast('Type the total from the BOL'); $('ldExpected').focus(); return; }
+  const btn=$('ldStartBtn'); if(btn.disabled) return; btn.disabled=true;
+  try{
+    const j=await ldApi('POST','create',{client, client_id, type:$('ldType').value, carrier:$('ldCarrier').value,
+      piece_unit:LD.unit, reference:$('ldRef').value.trim(), expected});
+    LD.current=j.load; LD.pieces=[];
+    $('ldExpected').value=''; $('ldRef').value='';
+    feedback('ok'); toast(`${j.load.load_code} started — ${expected} ${ldWord(LD.unit,expected)}`);
+    showLoadActive();
+  }catch(e){ feedback('err'); toast('Could not start: '+(e.message||'try again')); }
+  finally{ btn.disabled=false; }
+}
+
+async function ldReceive(){
+  const L=LD.current; if(!L||LD.busy||L.status==='closed') return;
+  const next=LD.pieces.length+1, w=ldWord(L.piece_unit,1);
+  let allow=false;
+  if(next>L.expected){
+    if(!confirm(`The BOL says ${L.expected}. Register ${w} ${next} as an EXTRA piece?`)) return;
+    allow=true;
+  }
+  LD.busy=true; renderLoad();
+  try{
+    const j=await ldApi('POST','add_piece',{load_id:L.id, allow_extra:allow});
+    LD.pieces.push({id:j.piece.id, tracking:j.piece.tracking, piece_no:j.piece.piece_no,
+                    received_at:new Date().toISOString(), billed:false});
+    L.expected=j.expected;
+    if(j.print_error){ feedback('dup'); toast(`${ldCap(w)} ${j.piece.piece_no} saved — label NOT sent, tap 🖨`); }
+    else { feedback('ok'); toast(`${ldCap(w)} ${j.piece.piece_no}/${j.expected} → printer`); }
+    // Someone else added pieces to this load meanwhile: show the real list.
+    if(j.piece.piece_no!==LD.pieces.length){ LD.busy=false; await ldReload(); return; }
+  }catch(e){
+    feedback('err');
+    toast(e.code==='OVER_EXPECTED' ? 'Another handheld already reached the BOL total — list updated' : (e.message||'Could not register'));
+    LD.busy=false; await ldReload(); return;
+  }finally{ LD.busy=false; renderLoad(); }
+}
+
+async function ldUndo(){
+  const L=LD.current; if(!L||LD.busy||!LD.pieces.length) return;
+  const last=Math.max(...LD.pieces.map(p=>p.piece_no)), w=ldWord(L.piece_unit,1);
+  if(!confirm(`Remove ${w} ${last} from ${L.load_code}? If its label already printed, throw it away.`)) return;
+  LD.busy=true; renderLoad();
+  try{
+    const j=await ldApi('POST','undo_piece',{load_id:L.id});
+    LD.pieces=LD.pieces.filter(p=>p.id!==j.removed.id);
+    feedback('ok'); toast(`${ldCap(w)} ${j.removed.piece_no} removed${j.print_cancelled?' · its label was not printed':''}`);
+  }catch(e){ feedback('err'); toast(e.message||'Could not undo'); LD.busy=false; await ldReload(); return; }
+  finally{ LD.busy=false; renderLoad(); }
+}
+
+async function ldFixTotal(){
+  const L=LD.current; if(!L||LD.busy) return;
+  const v=prompt(`Total on the BOL (now ${L.expected}):`, String(L.expected));
+  if(v===null) return;
+  const t=String(v).trim(), n=/^\d{1,3}$/.test(t)?parseInt(t,10):NaN;
+  if(!(n>=1&&n<=999)){ toast('Type a number from 1 to 999'); return; }
+  if(n===L.expected) return;
+  LD.busy=true; renderLoad();
+  let printedBefore=0;
+  try{
+    const j=await ldApi('POST','set_expected',{load_id:L.id, expected:n});
+    L.expected=j.expected; printedBefore=LD.pieces.length;
+    feedback('ok'); toast(`Total is now ${j.expected}`);
+  }catch(e){ feedback('err'); toast(e.message||'Could not change the total'); }
+  finally{ LD.busy=false; renderLoad(); }
+  // Labels already stuck on pallets still say the old total.
+  if(printedBefore && confirm(`The ${printedBefore} label(s) already printed show the old total. Print them again with /${L.expected}?`)){
+    ldReprint(null, 'All labels');
+  }
+}
+
+async function ldReprint(ids, label){
+  const L=LD.current; if(!L) return;
+  try{
+    const j=await ldApi('POST','print',{load_id:L.id, ...(ids?{piece_ids:ids}:{})});
+    feedback('ok'); toast(`${label||'Labels'} → printer${j.queued>1?` (${j.queued})`:''}`);
+  }catch(e){ feedback('err'); toast(e.message||'Could not print'); }
+}
+
+async function ldCloseOrReopen(){
+  const L=LD.current; if(!L||LD.busy) return;
+  if(L.status==='closed'){
+    LD.busy=true; renderLoad();
+    try{ const j=await ldApi('POST','reopen',{load_id:L.id}); LD.current=j.load; feedback('ok'); toast(`${L.load_code} reopened`); }
+    catch(e){ feedback('err'); toast(e.message||'Could not reopen'); }
+    finally{ LD.busy=false; renderLoad(); }
+    return;
+  }
+  const n=LD.pieces.length;
+  if(!n){
+    // Nothing came off the truck: started by mistake. Delete instead of
+    // leaving an empty load behind.
+    if(!confirm(`Nothing was received on ${L.load_code}. Delete it?`)) return;
+    try{ await ldApi('POST','discard',{load_id:L.id}); feedback('ok'); toast(`${L.load_code} deleted`); showLoadHome(); }
+    catch(e){ feedback('err'); toast(e.message||'Could not delete'); }
+    return;
+  }
+  const diff=n-L.expected, w=ldWord(L.piece_unit,2);
+  const msg = diff===0 ? `Close ${L.load_code}: ${n} of ${L.expected} ${w} received?`
+            : diff<0 ? `Close ${L.load_code} with ${n} of ${L.expected}? It will be marked ${-diff} SHORT.`
+            : `Close ${L.load_code} with ${n} of ${L.expected}? It will be marked ${diff} OVER.`;
+  if(!confirm(msg)) return;
+  LD.busy=true; renderLoad();
+  try{
+    const j=await ldApi('POST','close',{load_id:L.id});
+    L.status='closed'; L.close_note=j.note;
+    feedback(diff===0?'ok':'dup'); toast(j.note);
+  }catch(e){ feedback('err'); toast(e.message||'Could not close'); }
+  finally{ LD.busy=false; renderLoad(); }
+}
+
+// Trigger pulls in the Loads view. In the "New load" form a scan is the BOL /
+// PRO barcode. With a load open the pieces are counted with the button, not
+// scanned — but a scan of a label we printed says which piece it is.
+function loadScan(code){
+  if(!$('ldHome').hidden){ $('ldRef').value=code; feedback('ok'); toast('Reference set'); return; }
+  const L=LD.current; if(!L) return;
+  const p=LD.pieces.find(x=>x.tracking===code||x.tracking===String(code).toUpperCase());
+  if(p){ feedback('dup'); toast(`That is ${ldWord(L.piece_unit,1)} ${p.piece_no} of this load`); return; }
+  feedback('err'); toast(`Tap "Receive" once for each ${ldWord(L.piece_unit,1)} — no scan needed`);
+}
+
 /* ---------- clients (via Netlify function, same as other apps) ---------- */
 async function loadClients(){
   try{
@@ -3553,8 +3920,10 @@ async function loadClients(){
     const oc=$('oClient'); if(oc) oc.innerHTML=opts;
     const cc=$('cntClient'); if(cc) cc.innerHTML=opts;
     const bc=$('bxClient'); if(bc) bc.innerHTML=opts;
+    const lc=$('ldClient'); if(lc) lc.innerHTML=opts;
   }catch(err){
     const rc=$('rClient'); if(rc) rc.innerHTML='<option value="">Error loading clients</option>';
+    const lc=$('ldClient'); if(lc) lc.innerHTML='<option value="">Error loading clients</option>';
     const oc=$('oClient'); if(oc) oc.innerHTML='<option value="">Error loading clients</option>';
     toast('Could not load clients');
   }
@@ -3639,12 +4008,34 @@ $('bxAddBtn').onclick=bxSetLine;
 $('bxCancelBtn').onclick=()=>{ hideBxDeclare(); setBPad2('','Scan a product','',''); setTimeout(focusCap,60); };
 $('bxQty').addEventListener('keydown',e=>{ if(e.key==='Enter'){ e.preventDefault(); bxSetLine(); } });
 $('bxLoc').addEventListener('keydown',e=>{ if(e.key==='Enter'){ e.preventDefault(); const v=($('bxLoc').value||'').trim().toUpperCase(); if(v) openShelf(v); } });
+// Loads
+$('rLoadBtn').onclick=()=>{
+  // Carry over the client already picked in Receiving.
+  const rc=$('rClient'), lc=$('ldClient');
+  if(rc && lc && rc.value) lc.value=rc.value;
+  go('load');
+};
+$('ldStartBtn').onclick=ldStart;
+$('ldRecvBtn').onclick=ldReceive;
+$('ldUndoBtn').onclick=ldUndo;
+$('ldTotalBtn').onclick=ldFixTotal;
+$('ldPrintAllBtn').onclick=()=>{
+  const L=LD.current, n=LD.pieces.length;
+  if(L && n && confirm(`Print all ${n} labels of ${L.load_code} again?`)) ldReprint(null,'All labels');
+};
+$('ldCloseBtn').onclick=ldCloseOrReopen;
+$('ldLeaveBtn').onclick=showLoadHome;
+document.querySelectorAll('#ldUnitSeg button').forEach(b=>b.onclick=()=>{
+  LD.unit=b.dataset.unit;
+  document.querySelectorAll('#ldUnitSeg button').forEach(x=>x.classList.toggle('on', x===b));
+});
+$('ldExpected').addEventListener('keydown',e=>{ if(e.key==='Enter'){ e.preventDefault(); ldStart(); } });
 $('loginBtn').onclick=doLogin;
 $('pin').addEventListener('keydown',e=>{if(e.key==='Enter')doLogin();});
 // keep capture focused when tapping anywhere neutral in a scanning view
-document.addEventListener('click',e=>{ if((S.view==='receiving'||S.view==='outbound'||S.view==='locations'||S.view==='inventory'||S.view==='pallets'||S.view==='fba'||S.view==='count'||S.view==='boxes') && !isFormField(e.target) && e.target.tagName!=='BUTTON') focusCap(); });
+document.addEventListener('click',e=>{ if((S.view==='receiving'||S.view==='outbound'||S.view==='locations'||S.view==='inventory'||S.view==='pallets'||S.view==='fba'||S.view==='count'||S.view==='boxes'||S.view==='load') && !isFormField(e.target) && e.target.tagName!=='BUTTON') focusCap(); });
 // refocus capture after using a select
-['rClient','rType','rCarrier','oClient','oType','oCarrier'].forEach(id=>{ document.addEventListener('change',e=>{ if(e.target.id===id) setTimeout(focusCap,60); }); });
+['rClient','rType','rCarrier','oClient','oType','oCarrier','ldClient','ldType','ldCarrier'].forEach(id=>{ document.addEventListener('change',e=>{ if(e.target.id===id) setTimeout(focusCap,60); }); });
 
 /* reanudar operador si ya pasó el PIN en este dispositivo */
 (function(){

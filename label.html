@@ -28,6 +28,17 @@
   .meta b{display:block;font-size:10px;color:#444;font-weight:900;text-transform:uppercase;
           letter-spacing:.4px;margin-bottom:1px}
   .notes{margin-top:10px;font-size:12px;line-height:1.35;max-height:.75in;overflow:hidden}
+  /* A piece of a load: "3 / 20" is what the forklift driver reads from
+     across the floor, so it is the biggest thing on the label. Three-digit
+     numbers step down so "120 / 125" still fits inside the 4" stock. */
+  .piece{display:flex;align-items:baseline;justify-content:center;gap:12px;margin-top:6px;
+         line-height:.95;font-weight:900;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .piece .pn{font-size:120px;letter-spacing:-2px}
+  .piece .pt{font-size:56px}
+  .piece.long .pn{font-size:86px;letter-spacing:-1px}
+  .piece.long .pt{font-size:42px}
+  .extra{margin-top:6px;text-align:center;font-size:13px;font-weight:900;letter-spacing:.6px;
+         border:2px solid #000;border-radius:6px;padding:2px 6px}
   .qrWrap{margin-top:auto;display:flex;justify-content:center;padding-top:8px}
   .hint{font-size:9.5px;color:#555;text-align:center;margin-top:6px;line-height:1.35}
 
@@ -84,9 +95,16 @@ function fail(msg){
 
 function render(d){
   const rows=(d.meta||[]).map(m=>`<div><b>${esc(m.label)}</b><span>${esc(m.value||'—')}</span></div>`).join('');
+  const p=d.piece;
+  const pieceHtml = p ? `
+      <div class="piece${String(p.no).length>2||String(p.total).length>2?' long':''}">
+        <span class="pn">${esc(p.no)}</span><span class="pt">/ ${esc(p.total)}</span>
+      </div>
+      ${p.extra?`<div class="extra">EXTRA — OVER THE BOL COUNT OF ${esc(p.total)}</div>`:''}` : '';
   $('out').innerHTML=`
     <div class="label" id="label">
       <div class="brand"><span>FR-Logistics · Doral, FL</span><span class="kindTag">${esc(d.tag)}</span></div>
+      ${pieceHtml}
       <div class="client">${esc(d.client||'—')}</div>
       <div class="code">${esc(d.code||'—')}</div>
       <div class="meta">${rows}</div>
