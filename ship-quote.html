@@ -93,11 +93,21 @@ td input,td select{padding:5px 6px}
 .restore{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .sticky-tot{position:sticky;bottom:0;z-index:5;background:var(--navy);color:#fff;border-radius:10px;padding:10px 14px;display:flex;gap:16px;flex-wrap:wrap;align-items:center;font-size:13px}
 .sticky-tot b{font-size:16px}
+.pend{display:flex;gap:10px;align-items:center;flex-wrap:wrap;border:1px solid var(--line);border-left:5px solid var(--yellow);border-radius:8px;padding:9px 10px;margin-top:8px;font-size:13px}
+.pend.acc{border-left-color:var(--green)}
+.pend .pt{flex:1 1 320px;min-width:0}
 </style>
 </head>
 <body>
 <header><h1>🚚 Shipping Quoter</h1><span>Parcel rates from ShipStation · LTL from uShip · FR prep and markup · quote email for the client</span></header>
 <main>
+
+  <!-- 0 · Waiting for FR (same numbers as the badge in the Apps Portal) -->
+  <section class="card hide" id="cardPending">
+    <h2>Waiting for you <span class="small muted" id="pendCount" style="font-weight:400"></span></h2>
+    <div id="pendList"></div>
+    <div id="msgPending" class="msg"></div>
+  </section>
 
   <!-- 1 · Quote header -->
   <section class="card" id="cardQuote">
@@ -502,6 +512,48 @@ function totals() {
   return t;
 }
 
+// ─── waiting for FR ─────────────────────────────────────────────────────────
+function agoText(iso) {
+  const m = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+  if (m < 60) return `${m} min ago`;
+  if (m < 60 * 24) return `${Math.round(m / 60)} h ago`;
+  const d = Math.round(m / 1440); return `${d} day${d === 1 ? '' : 's'} ago`;
+}
+function pendRow(q, kind) {
+  const acc = kind === 'acc';
+  const n = Number(q.order_count) || 0;
+  return `<div class="pend${acc ? ' acc' : ''}"><div class="pt">
+    <span class="chip ${acc ? 'st-approved' : 'st-sent'}">${acc ? 'accepted · ship it' : 'new request · price it'}</span>
+    <b>${esc(q.client)}</b> · <span class="mono">${esc(q.quote_code)}</span> · ${n} order${n === 1 ? '' : 's'}${acc ? ' · ' + usd(q.grand_total) : ''} · <span class="muted">${esc(agoText(q.since))}</span>
+    ${q.note ? `<div class="small" style="margin-top:4px"><b>Client note:</b> ${esc(q.note)}</div>` : ''}</div>
+    <button class="go" data-pend="open" data-id="${esc(q.id)}" data-client="${esc(q.client_id)}">Open</button>
+    ${acc ? `<button class="sec" data-pend="done" data-id="${esc(q.id)}" data-code="${esc(q.quote_code)}" title="Orders already created another way (CSV, pickup…)">Mark done</button>` : ''}</div>`;
+}
+async function loadPending() {
+  try {
+    const p = await api('GET', { action: 'pending' });
+    const n = p.requests.length + p.accepted.length;
+    $('cardPending').classList.toggle('hide', !n);
+    $('pendCount').textContent = `(${n})`;
+    $('pendList').innerHTML = p.accepted.map((q) => pendRow(q, 'acc')).join('') + p.requests.map((q) => pendRow(q, 'req')).join('');
+  } catch (e) { console.warn('[ship-quote] pending list', e); }
+}
+$('pendList').addEventListener('click', async (ev) => {
+  const b = ev.target.closest('button[data-pend]'); if (!b) return;
+  if (b.dataset.pend === 'open') {
+    if (S.dirty && S.quote && S.quote.orders.length && !confirm('The open quote has unsaved changes (kept in this browser). Open this one?')) return;
+    $('selClient').value = b.dataset.client;
+    await selectClient(b.dataset.client, b.dataset.id);
+    $('cardQuote').scrollIntoView({ behavior: 'smooth' });
+    return;
+  }
+  if (!confirm(`Mark ${b.dataset.code} as done? It leaves this list; the quote itself doesn't change.`)) return;
+  b.disabled = true;
+  try { await api('POST', { action: 'mark_handled', id: b.dataset.id }); await loadPending(); }
+  catch (e) { b.disabled = false; msg('msgPending', 'err', e.message); }
+});
+setInterval(() => { if (!document.hidden) loadPending(); }, 120000);
+
 // ─── boot & client ──────────────────────────────────────────────────────────
 async function boot() {
   loadCarrierSel();
@@ -517,6 +569,7 @@ async function boot() {
     msg('msgQuote', 'err', 'Clients list failed: ' + e.message);
   }
   loadCarriers();
+  loadPending();
   const p = new URLSearchParams(location.search);
   if (p.get('client')) { $('selClient').value = p.get('client'); if ($('selClient').value) await selectClient(p.get('client'), p.get('quote')); }
 }
@@ -592,7 +645,7 @@ function loadQuoteIntoState(q) {
     const o = newOrder({
       ref: so.ref, name: so.name, company: so.company, phone: so.phone, email: so.email,
       line1: so.line1, line2: so.line2, city: so.city, state: so.state, zip: so.zip,
-      residential: so.residential !== false, mode: so.mode,
+      residential: so.residential !== false, mode: MODES[so.mode] ? so.mode : so.mode === 'pickup' ? 'pickup_cartons' : 'parcel', // the portal template says just "pickup"
       cartons: (so.cartons || []).map((c) => {
         const cat = catalogCarton(c.code);
         return { code: c.code, qty: c.qty, label: c.label, short: c.short || c.label, length: c.length, width: c.width, height: c.height, weight: c.weight, cpp: cat ? cat.cartons_per_pallet : null };
@@ -1393,7 +1446,7 @@ async function setStatus(status, okText) {
   try {
     const j = await api('POST', { action: 'set_status', id: S.quote.id, status });
     S.quote.status = j.quote.status; upsertSavedList(j.quote);
-    renderAll(); msg('msgShip', 'ok', okText);
+    renderAll(); msg('msgShip', 'ok', okText); loadPending();
   } catch (e) { msg('msgShip', 'err', e.message); }
 }
 
@@ -1406,6 +1459,7 @@ async function createOrders() {
     S.quote.ss_orders = j.quote ? j.quote.ss_orders : null;
     if (j.quote) { S.quote.status = j.quote.status; upsertSavedList(j.quote); }
     renderAll();
+    loadPending();
     if (j.ok) msg('msgShip', 'ok', `${j.results.length} order(s) created in ShipStation.`);
     else msg('msgShip', 'warn', 'Some orders were not created — see the list. Fix and press Create again (the ones already created are updated, not duplicated).');
   } catch (e) { msg('msgShip', 'err', e.message); renderButtons(); }

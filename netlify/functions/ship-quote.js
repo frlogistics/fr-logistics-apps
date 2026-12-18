@@ -33,12 +33,18 @@
 //   GET  ?action=client&client_id=<uuid>        client, billing tag, markup, prep
 //                                               rules, cartons, recent quotes
 //   GET  ?action=quote&id=<uuid>                one saved quote
+//   GET  ?action=pending                        what waits for FR: portal requests to
+//                                               price + accepted quotes to ship (feeds
+//                                               the badge in portal.html and the list
+//                                               at the top of ship-quote.html)
 //   POST {action:'rates', ship_to, packages, carrier_ids}
 //   POST {action:'save_carton', client_id, id?, code, label, short_label, ...}
 //   POST {action:'save_profile', client_id, markup_pct, prep, quote_valid_days, pallet_tare_lb, notes}
 //   POST {action:'save_quote', id?, client_id, lang, markup_pct, reference, valid_until, orders, extras, meta}
 //   POST {action:'set_status', id, status}      draft · sent · approved · expired · cancelled
 //   POST {action:'create_orders', id}           approved quote → ShipStation orders
+//   POST {action:'mark_handled', id}            accepted quote already worked outside
+//                                               (CSV, pickup…) → leaves the pending list
 //
 // Environment — all exist already, adds NONE:
 //   SS_V2_API_KEY (rates, carriers) · SS_API_KEY + SS_API_SECRET (orders, stores)
@@ -922,6 +928,73 @@ export function checkTotals(orders, extras) {
   };
 }
 
+// ─── Waiting for FR (badge + list) ──────────────────────────────────────────
+// A request counts from the moment the client sends it until FR marks it sent.
+// It is recognised by created_by ("portal:<email>"), which no save touches.
+// An accepted quote counts until its ShipStation orders exist, every LTL order
+// has its booking (quotes without parcels), or someone marks it done.
+export function isHandled(q, bookedLtl) {
+  const doneAt = q.meta && q.meta.fr_handled_at;
+  // Accepted again after being marked done (reopened quote) → counts again.
+  if (doneAt && (!q.approved_at || Date.parse(doneAt) >= Date.parse(q.approved_at))) return true;
+  const orders = Array.isArray(q.orders) ? q.orders : [];
+  const ltl = orders.filter((o) => o.mode === "ltl");
+  if (ltl.length && ltl.length === orders.length) return ltl.every((o) => bookedLtl.has(`${q.id}:${o.n}`));
+  return false;
+}
+
+async function actionPending() {
+  const cols = "id,quote_code,client_id,client_code,status,reference,order_count,grand_total,created_at,updated_at,sent_at,approved_at,meta";
+  const [drafts, approved] = await Promise.all([
+    sb(`ship_quotes?status=eq.draft&created_by=like.portal:*&select=${cols}&order=created_at.asc&limit=100`),
+    sb(`ship_quotes?status=eq.approved&select=${cols},orders&order=approved_at.asc&limit=100`),
+  ]);
+  const ids = (approved || []).map((q) => q.id);
+  const booked = new Set();
+  if (ids.length) {
+    const f = await sb(`portal_freight_shipments?quote_id=in.(${ids.join(",")})&select=quote_id,order_n`);
+    (f || []).forEach((x) => booked.add(`${x.quote_id}:${x.order_n}`));
+  }
+  const accepted = (approved || []).filter((q) => !isHandled(q, booked));
+  const all = [...(drafts || []), ...accepted];
+  const names = {};
+  const clientIds = [...new Set(all.map((q) => q.client_id))];
+  if (clientIds.length) {
+    const c = await sb(`fr_clients?id=in.(${clientIds.join(",")})&select=id,company,name`);
+    (c || []).forEach((x) => { names[x.id] = x.company || x.name; });
+  }
+  const row = (q, since) => ({
+    id: q.id, quote_code: q.quote_code, client_id: q.client_id,
+    client: names[q.client_id] || q.client_code || "Client",
+    reference: q.reference || null, order_count: q.order_count,
+    grand_total: round2(q.grand_total), since,
+    note: clip(q.meta && q.meta.request_note, 600) || null,
+  });
+  return j({
+    ok: true,
+    // A quote FR already sent and took back to draft waits since it was reopened.
+    requests: (drafts || []).map((q) => row(q, q.sent_at ? q.updated_at : q.created_at)),
+    accepted: accepted.map((q) => row(q, q.approved_at || q.updated_at)),
+  });
+}
+
+async function actionMarkHandled(b, actor) {
+  const q = await getQuote(b.id);
+  if (q.status !== "approved") throw new HttpError(409, "Only an accepted quote can be marked done.");
+  const meta = { ...(q.meta || {}), fr_handled_at: nowIso(), fr_handled_by: actor };
+  await sb(`ship_quotes?id=eq.${q.id}&status=eq.approved`, { method: "PATCH", body: { meta, updated_by: actor }, prefer: "return=minimal" });
+  return j({ ok: true });
+}
+
+// What the portal and the pending list wrote in meta; the quoter page doesn't
+// send it back, so a save must carry it over instead of erasing it.
+const KEEP_META = ["requested_by", "requested_at", "request_note", "client_approved_by", "client_approved_at", "client_voided_by", "client_voided_at", "fr_handled_at", "fr_handled_by"];
+export function keepMeta(cur, next) {
+  const out = { ...next };
+  for (const k of KEEP_META) if (cur && cur[k] != null) out[k] = cur[k];
+  return out;
+}
+
 async function actionSaveQuote(b, actor) {
   const client = await getClient(b.client_id);
   const rawOrders = Array.isArray(b.orders) ? b.orders : [];
@@ -955,6 +1028,7 @@ async function actionSaveQuote(b, actor) {
     if (cur.status === "ordered" || cur.status === "cancelled") {
       throw new HttpError(409, `This quote is ${cur.status} and can't be edited. Start a new quote instead.`);
     }
+    row.meta = keepMeta(cur.meta, row.meta);
     const r = await sb(`ship_quotes?id=eq.${cur.id}`, { method: "PATCH", body: row, prefer: "return=representation" });
     return j({ ok: true, quote: r && r[0] });
   }
@@ -1097,6 +1171,7 @@ export default async function handler(req) {
       if (action === "carriers") return await actionCarriers();
       if (action === "client") return await actionClient(url);
       if (action === "quote") return await actionQuote(url);
+      if (action === "pending") return await actionPending();
       throw new HttpError(400, `unknown GET action: ${action || "(none)"}`);
     }
     if (req.method === "POST") {
@@ -1107,6 +1182,7 @@ export default async function handler(req) {
         case "save_profile": return await actionSaveProfile(b, actor);
         case "save_quote": return await actionSaveQuote(b, actor);
         case "set_status": return await actionSetStatus(b, actor);
+        case "mark_handled": return await actionMarkHandled(b, actor);
         case "create_orders": return await actionCreateOrders(b, actor);
         case "register_freight": return await actionRegisterFreight(b, actor);
         default: throw new HttpError(400, `unknown POST action: ${b.action || "(none)"}`);

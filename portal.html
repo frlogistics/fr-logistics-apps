@@ -43,6 +43,7 @@ section.active{display:block}
 .appGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(175px,1fr));gap:12px}
 .appCard{position:relative;background:var(--card);border:1px solid var(--border);border-radius:14px;padding:20px 16px;cursor:pointer;transition:all .2s;text-align:center;text-decoration:none;display:block;color:var(--text)}
 .appBadge{position:absolute;top:8px;right:8px;min-width:22px;height:22px;padding:0 6px;border-radius:11px;font-size:12px;font-weight:700;line-height:22px;color:#fff;background:#6b7280;box-shadow:0 1px 4px rgba(0,0,0,.25)}
+.tabBadge{position:static;display:inline-block;margin-left:8px;min-width:18px;height:18px;line-height:18px;padding:0 5px;font-size:11px;text-align:center}
 .appBadge.ok{background:#1fa463}
 .appBadge.warn{background:#f59e0b}
 .appBadge.late{background:#dc2626;animation:badgePulse 1.6s ease-in-out infinite}
@@ -266,10 +267,10 @@ td:nth-child(4){white-space:nowrap;font-size:12px}
   </div>
   <div class="navTabsWrapper"><div class="navTabs">
     <button class="navTab active" onclick="switchTab('Apps',this)">📦 Apps</button>
-    <button class="navTab" onclick="switchTab('Whatsapp',this)">💬 WhatsApp Inbox</button>
+    <button class="navTab" onclick="switchTab('Whatsapp',this)">💬 WhatsApp Inbox<span class="appBadge tabBadge" id="badge-whatsapp" style="display:none"></span></button>
     <button class="navTab" onclick="switchTab('Clients',this)">👥 Clients</button>
     <button class="navTab" onclick="switchTab('Dashboard',this)">📊 Dashboard</button>
-    <button class="navTab" onclick="switchTab('Pickups',this)">📅 EcoPack+ Pickups</button>
+    <button class="navTab" onclick="switchTab('Pickups',this)">📅 EcoPack+ Pickups<span class="appBadge tabBadge" id="badge-ecopack" style="display:none"></span></button>
   </div></div>
   <main>
     <section id="tabApps" class="active">
@@ -546,30 +547,30 @@ const APPS=[
   {icon:'🧾',name:'Billing Generator',desc:'Auto-billing from ShipStation + export QBO CSV',url:'billing.html'},
   {icon:'📊',name:'Billing KPIs',desc:'Invoiced, dispatched & FR revenue by client · any period',url:'billing-kpis.html'},
   {icon:'📁',name:'Client Documents',desc:'Collateral linked from the onboarding email',url:'client-docs.html'},
-  {icon:'✉️',name:'Email Builder',desc:'Quotes and terms for prospects · logs to quotes',url:'emails.html'},
-   {icon:'🤝',name:'Client Onboarding',desc:'Generate & send onboarding package',url:'onboarding.html'},
-  {icon:'🎯',name:'CRM Scorecard',desc:'Live pipeline · quotes, leads, next actions',url:'crm-board.html'},
+  {icon:'✉️',name:'Email Builder',desc:'Quotes and terms for prospects · logs to quotes',url:'emails.html',badge:'emails'},
+   {icon:'🤝',name:'Client Onboarding',desc:'Generate & send onboarding package',url:'onboarding.html',badge:'onboarding'},
+  {icon:'🎯',name:'CRM Scorecard',desc:'Live pipeline · quotes, leads, next actions',url:'crm-board.html',badge:'crm'},
   {icon:'📦',name:'Client Orders',desc:'Review and export client orders to ShipStation CSV',url:'warehouse-orders.html',badge:'pendingOrders'},
   {icon:'📸',name:'Content Studio',desc:'Instagram posts with AI',url:'content-studio.html'},
-  {icon:'🚨',name:'Delivery Exceptions',desc:'Address holds & carrier problems · client decisions to carry out',url:'exceptions.html'},
+  {icon:'🚨',name:'Delivery Exceptions',desc:'Address holds & carrier problems · client decisions to carry out',url:'exceptions.html',badge:'exceptions'},
   {icon:'📚',name:'Docs Library',desc:'Manuals and internal documentation',url:'docs.html'},
-  {icon:'📬',name:'Dropshipments',desc:'Automated email-to-label pipeline',url:'dropshipments.html'},
-  {icon:'📧',name:'Email Ops',desc:'Email operations dashboard',url:'email-ops.html'},
-  {icon:'📦',name:'Inbound / Outbound',desc:'Receiving & shipping tracker',url:'Inbound_Outbound.html'},
+  {icon:'📬',name:'Dropshipments',desc:'Automated email-to-label pipeline',url:'dropshipments.html',badge:'dropshipments'},
+  {icon:'📧',name:'Email Ops',desc:'Email operations dashboard',url:'email-ops.html',badge:'emailOps'},
+  {icon:'📦',name:'Inbound / Outbound',desc:'Receiving & shipping tracker',url:'Inbound_Outbound.html',badge:'inbound'},
   {icon:'🚦',name:'Operations Dashboard',desc:'KPIs · SLA · profitability · inventory · ops',url:'dashboard.html'},
   {icon:'🔎',name:'Order & Tracking Lookup',desc:'Type an order # or tracking · status, items, ShipStation tracking',url:'lookup.html'},
-  {icon:'📋',name:'Packing Lists',desc:'Pickups & B2B · boxes vs request · print / Excel',url:'packlist.html'},
-  {icon:'🏗️',name:'Pallets',desc:'Pallet management',url:'pallets.html'},
+  {icon:'📋',name:'Packing Lists',desc:'Pickups & B2B · boxes vs request · print / Excel',url:'packlist.html',badge:'packlists'},
+  {icon:'🏗️',name:'Pallets',desc:'Pallet management',url:'pallets.html',badge:'pallets'},
   {icon:'👥',name:'Portal Users',desc:'Client portal logins · add a coordinator or second user to a client',url:'portal-users.html'},
- {icon:'💰',name:'Quote Builder',desc:'Logistics rate quotes',url:'FR_Logistics_Quote_System_v3.html'},
+ {icon:'💰',name:'Quote Builder',desc:'Logistics rate quotes',url:'FR_Logistics_Quote_System_v3.html',badge:'quotes'},
   {icon:'↩️',name:'Return Pickups',desc:'Client return requests · UPS labels & pickups · results on arrival',url:'Inbound_Outbound.html#returns',badge:'returnRequests'},
-  {icon:'📝',name:'Services Log',desc:'Capture warehouse services per client',url:'services-log.html'},
-  {icon:'🚚',name:'Shipping Quoter',desc:'Multi-box parcel rates (ShipStation) · LTL from uShip · prep + markup · quote email',url:'ship-quote.html'},
+  {icon:'📝',name:'Services Log',desc:'Capture warehouse services per client',url:'services-log.html',badge:'services'},
+  {icon:'🚚',name:'Shipping Quoter',desc:'Multi-box parcel rates (ShipStation) · LTL from uShip · prep + markup · quote email',url:'ship-quote.html',badge:'shipQuotes'},
   {icon:'🔗',name:'Shopify Runbook',desc:'Shopify + ShipStation + SKUVault',url:'shopify_integration_runbook.html'},
-  {icon:'🔢',name:'Stock Count',desc:'Blind physical counts · variance vs SkuVault',url:'count.html'},
-  {icon:'⬆️',name:'Push to SkuVault',desc:'Apply a finished count to SkuVault by API',url:'skuvault_push.html'},
+  {icon:'🔢',name:'Stock Count',desc:'Blind physical counts · variance vs SkuVault',url:'count.html',badge:'counts'},
+  {icon:'⬆️',name:'Push to SkuVault',desc:'Apply a finished count to SkuVault by API',url:'skuvault_push.html',badge:'svpush'},
   {icon:'📐',name:'Volume Calculator',desc:'Box & pallet calculator',url:'FR_Logistics_Volume_Calculator.html'},
-  {icon:'📲',name:'WA Lead Capture',desc:'Capture & forward WhatsApp leads to sales',url:'wa-lead-capture.html'},
+  {icon:'📲',name:'WA Lead Capture',desc:'Capture & forward WhatsApp leads to sales',url:'wa-lead-capture.html',badge:'leads'},
 ];
 const TPLS={
   order_received:{text:'Hi {{1}}, we received your shipment at FR-Logistics Miami. Order #{{2}}. We will keep you updated every step of the way.',vars:['Client Name','Order Number']},
@@ -590,7 +591,7 @@ function doLogin(){
   else{e.style.display='block';document.getElementById('pwInput').value='';document.getElementById('pwInput').focus();}
 }
 function signOut(){document.getElementById('loginOverlay').style.display='flex';document.getElementById('app').style.display='none';document.getElementById('pwInput').value='';}
-function init(){renderApps();loadClients();loadMessages();loadPendingBadge();setInterval(loadPendingBadge,60000);loadReturnBadge();setInterval(loadReturnBadge,120000);}
+function init(){renderApps();loadClients();loadMessages();loadPendingBadge();setInterval(loadPendingBadge,60000);loadReturnBadge();setInterval(loadReturnBadge,120000);loadAppBadges();loadShipQuoteBadge();loadEmailOpsBadge();setInterval(()=>{if(!document.hidden){loadAppBadges();loadShipQuoteBadge();}},120000);setInterval(()=>{if(!document.hidden)loadEmailOpsBadge();},300000);}
 
 function switchTab(name,btn){
   document.querySelectorAll('section').forEach(s=>s.classList.remove('active'));
@@ -689,6 +690,55 @@ function loadReturnBadge(){
     })
     .catch(()=>{el.style.display='none';});
 }
+// ── Badges for the rest of the apps (iPhone style) ──────────────────────────
+// Numbers come from netlify/functions/app-badges.js in one call; Shipping
+// Quoter and Email Ops use the endpoints those apps already read. A badge shows
+// only when something waits for FR. Colour: the server sets it, or it follows
+// the Client Orders rule (green, yellow at 2 business hours, red at 4).
+function setBadge(key,b){
+  const el=document.getElementById('badge-'+key);
+  if(!el)return;
+  if(!b||!b.n){el.style.display='none';return;}
+  const age=b.since?bizHoursSince(b.since):0;
+  el.className='appBadge '+(el.classList.contains('tabBadge')?'tabBadge ':'')+(b.level||(age>=4?'late':age>=2?'warn':'ok'));
+  el.textContent=b.n>99?'99+':String(b.n);
+  el.title=(b.title||'')+(b.since?' · oldest: '+fmtAge(age)+' of business time':'');
+  el.style.display='inline-block';
+}
+function loadAppBadges(){
+  fetch('/.netlify/functions/app-badges')
+    .then(r=>r.ok?r.json():Promise.reject(new Error('HTTP '+r.status)))
+    .then(d=>{
+      Object.entries(d.badges||{}).forEach(([k,b])=>setBadge(k,b));
+      if(d.errors&&d.errors.length)console.warn('[badges]',d.errors);
+    })
+    .catch(e=>console.warn('[badges]',e.message));
+}
+function loadShipQuoteBadge(){
+  fetch('/.netlify/functions/ship-quote?action=pending')
+    .then(r=>r.ok?r.json():Promise.reject(new Error('HTTP '+r.status)))
+    .then(d=>{
+      const rq=d.requests||[],ac=d.accepted||[];
+      const parts=[];
+      if(rq.length)parts.push(rq.length+' quote request(s) to price');
+      if(ac.length)parts.push(ac.length+' accepted quote(s) to ship');
+      const since=rq.concat(ac).map(q=>q.since).sort((a,b)=>new Date(a)-new Date(b))[0];
+      setBadge('shipQuotes',{n:rq.length+ac.length,since,title:parts.join(' · ')});
+    })
+    .catch(()=>setBadge('shipQuotes',null));
+}
+// Same Apps Script the Email Ops page reads (Gmail label counters).
+const EMAIL_OPS_URL='https://script.google.com/macros/s/AKfycbyx-W3_3tCF4PMQAma_ClxQ8cx4AtgdOOcn31fMQo9tkEWk3-ta6Mkm7wHe43fkK4m-ZQ/exec';
+function loadEmailOpsBadge(){
+  fetch(EMAIL_OPS_URL)
+    .then(r=>r.ok?r.json():Promise.reject(new Error('HTTP '+r.status)))
+    .then(d=>{
+      const n=Number(d&&d.URGENT&&d.URGENT.unread)||0;
+      setBadge('emailOps',{n,level:'late',title:n+' unread email(s) labeled URGENT'});
+    })
+    .catch(()=>setBadge('emailOps',null));
+}
+function refreshBadges(){loadPendingBadge();loadReturnBadge();loadAppBadges();loadShipQuoteBadge();}
 function openApp(url,name){
   const v=document.getElementById('appViewer');
   document.getElementById('appViewerTitle').textContent=name;
@@ -700,13 +750,12 @@ function openApp(url,name){
 function closeApp(){
   document.getElementById('appViewer').style.display='none';
   document.getElementById('appViewerFrame').src='about:blank';
-  loadPendingBadge();
-  loadReturnBadge();
+  refreshBadges();
   if(location.hash.includes('app='))history.back();
 }
 window.addEventListener('popstate',function(){
   const v=document.getElementById('appViewer');
-  if(v&&v.style.display==='flex'){v.style.display='none';document.getElementById('appViewerFrame').src='about:blank';}
+  if(v&&v.style.display==='flex'){v.style.display='none';document.getElementById('appViewerFrame').src='about:blank';refreshBadges();}
 });
 function reloadDash(){document.getElementById('dashFrame').src='dashboard.html?t='+Date.now();}
 
