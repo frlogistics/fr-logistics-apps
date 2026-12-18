@@ -161,6 +161,10 @@ function printLabel(url){
     const timer=setTimeout(()=>done(new Error('label did not load in 15s')),15000);
     window.addEventListener('message',onMsg);
     frame.src=url+(url.includes('?')?'&':'?')+'embed=1&t='+Date.now();
+    // Test print leaves a srcdoc on this frame, and srcdoc wins over src: every
+    // label after a test failed with "did not load in 15s" until the page was
+    // reloaded. Dropping it AFTER setting src makes the frame load src, once.
+    frame.removeAttribute('srcdoc');
   });
 }
 
