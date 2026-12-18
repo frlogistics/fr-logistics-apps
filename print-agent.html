@@ -41,7 +41,7 @@
   td{padding:.45rem .9rem;border-bottom:1px solid #17435F}
   tr:last-child td{border-bottom:none}
   .mono{font-family:ui-monospace,Consolas,monospace;font-size:.79rem}
-  .pill{display:inline-block;font-size:.6rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;padding:.15rem .45rem;border-radius:20px}
+  .pill{display:inline-block;white-space:nowrap;font-size:.6rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;padding:.15rem .45rem;border-radius:20px}
   .pill.queued{background:#FEF3C7;color:#92400E}
   .pill.printing{background:#DBEAFE;color:#1E40AF}
   .pill.done{background:#DCFCE7;color:#166534}
@@ -55,6 +55,7 @@
   .note{font-size:.76rem;color:#9DB4C4;line-height:1.6;padding:.8rem 1rem}
   .note b{color:#DCE9F2}
   .empty{padding:1.6rem;text-align:center;color:#7B93A6;font-size:.85rem}
+  #jobs{overflow-x:auto}   /* a narrow window scrolls the table instead of cutting off Retry */
 
   /* The renderer. Kept off-screen rather than display:none — a hidden iframe
      does not lay out, and printing it produces a blank label. */
@@ -81,7 +82,7 @@
 
   <div class="grid">
     <div class="kpi"><div class="l">Waiting</div><div class="v" id="kQueued">—</div></div>
-    <div class="kpi"><div class="l">Printed today</div><div class="v" id="kDone">—</div></div>
+    <div class="kpi"><div class="l">Sent today</div><div class="v" id="kDone">—</div></div>
     <div class="kpi warn"><div class="l">Failed</div><div class="v" id="kFailed">—</div></div>
     <div class="kpi"><div class="l">Last poll</div><div class="v" id="kPoll" style="font-size:1.1rem">—</div></div>
   </div>
@@ -96,9 +97,12 @@
     <div class="note">
       This tab is the printer. If it is closed, boxes can still be sealed on the handheld and
       their labels queue up here — nothing is lost — but nothing prints until it is reopened.<br><br>
-      <b>Chrome must be launched with</b> <span class="mono">--kiosk-printing</span>, and the
-      <b>MUNBYN ITPP129S (USB)</b> must stay as the Windows default printer. Labels go to whichever
-      printer Windows calls default; there is no way to pick one from here.
+      <b>Sent to printer</b> means Windows took the label. If no paper comes out, open the print
+      queue of that printer on this PC: the label is usually waiting there.<br><br>
+      <b>Chrome must be launched with</b> <span class="mono">--kiosk-printing</span>. Labels go to the
+      printer this window used last, which is now the <b>Munbyn ITPP129S (WIFI)</b> at 192.168.1.66,
+      and not always to the Windows default. To change printers, make the new one the Windows default
+      and add <span class="mono">--use-system-default-printer</span> to the shortcut.
     </div>
   </div>
 </div>
@@ -117,6 +121,9 @@ const PRINT_SETTLE_MS=1800;   // let Chrome hand the job to the spooler before t
 const $=id=>document.getElementById(id);
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const S={ running:true, busy:false, lastPoll:null, lastError:null };
+// 'done' only means Windows took the label. It says nothing about paper: on
+// 18-dec-2026 jobs sat in a dead Windows queue for hours showing DONE here.
+const STATUS_TEXT={ done:'sent to printer' };
 
 async function api(method,action,payload){
   const url=method==='GET' ? `${API}?action=${action}&${new URLSearchParams(payload||{})}` : API;
@@ -231,7 +238,7 @@ async function loadQueue(){
         <td class="mono">${esc((x.created_at||'').replace('T',' ').slice(5,16))}</td>
         <td class="mono">${esc(x.code||'—')}</td>
         <td style="text-align:right">${x.copies}</td>
-        <td><span class="pill ${x.status}">${x.status}</span>${x.stalled?' <span class="pill failed">stalled</span>':''}</td>
+        <td><span class="pill ${x.status}">${STATUS_TEXT[x.status]||x.status}</span>${x.stalled?' <span class="pill failed">stalled</span>':''}</td>
         <td>${esc(x.requested_by||'—')}</td>
         <td>${(x.status==='failed'||x.stalled)?`<button class="btn" data-requeue="${x.id}" style="padding:.2rem .5rem;font-size:.68rem">Retry</button>`:''}</td>
       </tr>`).join('')}</tbody></table>`

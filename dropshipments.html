@@ -2210,10 +2210,13 @@
     }
     // Cancelled from somewhere else (another tab or operator printed the PDF):
     // nothing to retry — retrying would print it twice.
-    let msg = done.length ? `✓ Printed ${done.length} label${pl(done.length)}.` : "";
+    // "Sent", not "printed": the agent only knows that Windows took the label.
+    // On 18-dec-2026 labels sat in a dead Windows queue for hours while this
+    // said "Printed".
+    let msg = done.length ? `✓ Sent to printer: ${done.length} label${pl(done.length)}. Check that ${done.length === 1 ? "it" : "they"} came out.` : "";
     if (cancelled.length) msg += `${msg ? " " : ""}${cancelled.length} label${pl(cancelled.length)} taken out of the print queue (printed from the PDF).`;
     const fresh = done.map(e => state.rows.find(r => r.id === e.row.id) || e.row);
-    if (!offerLinkOutbound(fresh, msg)) toast(msg, { ms: cancelled.length ? 6000 : 3000 });
+    if (!offerLinkOutbound(fresh, msg)) toast(msg, { ms: cancelled.length ? 6000 : 4500 });
   }
 
   window.retryFailedPrints = async function (key) {
@@ -2222,7 +2225,7 @@
     $("#toast").classList.remove("show");
     try {
       await Promise.all(st.failed.map(e => printApi("POST", { action: "requeue_job", job_id: e.job.id })));
-      toast(`🖨 Sent to the printer again · ${st.failed.length}`, { ms: 4000 });
+      toast(`🖨 Sending to printer again… · ${st.failed.length}`, { ms: 4000 });
       followPrintJobs(st.failed);
     } catch (e) {
       toast("Retry failed: " + e.message, { error: true });
@@ -2264,7 +2267,7 @@
 
     const parts = [];
     if (toOpen.length)  parts.push(`${toOpen.length} label${pl(toOpen.length)} taken out of the print queue — print ${toOpen.length === 1 ? "it" : "them"} from the PDF`);
-    if (printed.length) parts.push(`${printed.length} already printed — not opened`);
+    if (printed.length) parts.push(`${printed.length} already sent to printer — not opened`);
     if (busy.length) {
       parts.push(`${busy.length} printing on the agent right now`);
       const k2 = rememberPrintToast({ failed: [], waiting: busy });
@@ -2303,7 +2306,7 @@
           : `⏳ Already waiting in the print queue · ${t} — not sent twice`, { ms: 5000 });
         followPrintJobs([{ row, job }]);
       } else if (job) {
-        toast(`🖨 Sent to the printer · ${t}`, { ms: 4000 });
+        toast(`🖨 Sending to printer… · ${t}`, { ms: 4000 });
         followPrintJobs([{ row, job }]);
       } else {
         toast("Print agent unavailable — the label opened as a PDF", { error: true, ms: 6000 });
@@ -2501,7 +2504,7 @@
 
       const again = queued.filter(q => q.job.already_queued).length;
       const sent = queued.length - again;
-      let msg = `🖨 ${sent} label${sent === 1 ? "" : "s"} sent to the printer`;
+      let msg = `🖨 Sending ${sent} label${sent === 1 ? "" : "s"} to printer…`;
       if (again) msg += ` · ${again} already in the queue — not sent twice`;
       if (refused.length) msg += ` · ${refused.length} refused (${refused[0].err})`;
       if (labelFailures) msg += ` · ${labelFailures} failed to mark labeled`;
@@ -2624,10 +2627,10 @@
       renderCounts();
 
       if (labelFailures > 0) {
-        toast(`Printed ${goodPdfs.length} · ${labelFailures} failed to label`, { error: true });
+        toast(`Opened ${goodPdfs.length} as PDF · ${labelFailures} failed to label`, { error: true });
       } else {
         const skipped = rows.length - goodPdfs.length;
-        let msg = `Printed ${goodPdfs.length} labels`;
+        let msg = `Opened ${goodPdfs.length} label${goodPdfs.length === 1 ? "" : "s"} as PDF`;
         if (toLabel.length < goodPdfs.length) msg += ` · ${goodPdfs.length - toLabel.length} already labeled`;
         if (skipped > 0) msg += ` · ${skipped} skipped`;
         toast(msg);
@@ -3703,7 +3706,7 @@
       r.is_stock
         ? { label: `Picked${r.pick_location ? " · " + r.pick_location : ""}`, time: r.picked_at, by: r.picked_by }
         : { label: "Package received", time: r.physical_received_at, by: r.received_by },
-      { label: "Label printed",    time: r.labeled_at,           by: null },
+      { label: "Label sent to printer", time: r.labeled_at,       by: null },
       { label: "Shipped",          time: r.shipped_at,           by: r.shipped_by }
     ];
     const currentIdx = steps.findIndex(s => !s.time);
