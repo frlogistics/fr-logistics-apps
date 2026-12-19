@@ -67,7 +67,7 @@
   <div class="hdr">
     <div>
       <div class="wordmark">FR<span>-Logistics</span></div>
-      <div class="eb">Label print agent</div>
+      <div class="eb" id="agentName">Label print agent</div>
     </div>
     <div class="acts">
       <button class="btn" id="testBtn">Test print</button>
@@ -94,7 +94,16 @@
 
   <div class="card">
     <div class="ch">Leave this tab open</div>
-    <div class="note">
+    <div class="note" id="officeNote" style="display:none">
+      This window prints the <b>outbound manifests</b> on the office Brother (letter paper, 2 copies).
+      Labels never come here: they stay with the other print agent.<br><br>
+      If it is closed, manifests wait in the queue and print when it is reopened.<br><br>
+      <b>Chrome must be launched with</b> <span class="mono">--kiosk-printing</span> and its own
+      <span class="mono">--user-data-dir</span>, so it remembers the Brother and not the label printer.
+      <b>Sent to printer</b> means Windows took the document; if no paper comes out, look at the
+      Brother's queue on this PC.
+    </div>
+    <div class="note" id="labelNote">
       This tab is the printer. If it is closed, boxes can still be sealed on the handheld and
       their labels queue up here — nothing is lost — but nothing prints until it is reopened.<br><br>
       <b>Sent to printer</b> means Windows took the label. If no paper comes out, open the print
@@ -114,7 +123,12 @@
 // nothing to do with containers, and one function should not have to know
 // about every table in the warehouse.
 const API='/.netlify/functions/frm-print';
-const AGENT='warehouse-pc';
+// One window per printer (19-dec-2026): ?printer=office is the Brother, which
+// prints manifests on letter paper. Without it, this is the label printer.
+const OFFICE=new URLSearchParams(location.search).get('printer')==='office';
+const PRINTER=OFFICE?{printer:'office'}:{};
+const AGENT=OFFICE?'office-brother':'warehouse-pc';
+const UNIT=OFFICE?'manifests':'labels';
 const POLL_MS=2500;
 const PRINT_SETTLE_MS=1800;   // let Chrome hand the job to the spooler before the next one
 
@@ -179,21 +193,21 @@ async function tick(){
   if(!S.running||S.busy){ return; }
   S.busy=true;
   try{
-    const j=await api('GET','next_job',{agent:AGENT});
+    const j=await api('GET','next_job',{agent:AGENT,...PRINTER});
     S.lastPoll=new Date(); S.lastError=null;
 
     if(!j.job){
-      setState('on','Ready','Waiting for labels · '+$('kQueued').textContent+' in queue');
+      setState('on','Ready','Waiting for '+UNIT+' · '+$('kQueued').textContent+' in queue');
     } else {
       const job=j.job;
       const copies=Math.min(job.copies||1,20);
-      setState('busy','Printing '+(job.code||'test'), copies>1?`${copies} copies`:'1 label');
+      setState('busy','Printing '+(job.code||'test'), copies>1?`${copies} copies`:'1 copy');
       try{
-        if(job.kind==='test'){
+        if(job.kind==='test'||job.code==='TEST-OFFICE'){
           // A test job proves the whole chain — flag, default printer, paper
           // size — without needing a real box.
           $('stage').srcdoc='<html><body style="margin:0;font:700 22px Arial;'+
-            'width:4in;height:6in;display:flex;align-items:center;justify-content:center;'+
+            'width:'+(OFFICE?'8in':'4in')+';height:6in;display:flex;align-items:center;justify-content:center;'+
             'text-align:center">FR-LOGISTICS<br>PRINT AGENT TEST<br>'+
             new Date().toLocaleString()+'</body></html>';
           await new Promise(r=>setTimeout(r,600));
@@ -224,7 +238,7 @@ async function tick(){
 
 async function loadQueue(){
   try{
-    const j=await api('GET','print_queue',{});
+    const j=await api('GET','print_queue',PRINTER);
     const jobs=j.jobs||[];
     const today=new Date().toISOString().slice(0,10);
     $('kQueued').textContent=j.queued||0;
@@ -232,7 +246,7 @@ async function loadQueue(){
     $('kFailed').textContent=jobs.filter(x=>x.status==='failed').length;
 
     $('jobs').innerHTML = jobs.length ? `
-      <table><thead><tr><th>When</th><th>Box</th><th style="text-align:right">Copies</th>
+      <table><thead><tr><th>When</th><th>${OFFICE?'Manifest':'Box'}</th><th style="text-align:right">Copies</th>
       <th>Status</th><th>By</th><th></th></tr></thead>
       <tbody>${jobs.slice(0,15).map(x=>`<tr>
         <td class="mono">${esc((x.created_at||'').replace('T',' ').slice(5,16))}</td>
@@ -257,11 +271,17 @@ $('toggleBtn').onclick=()=>{
   if(!S.running) setState('off','Paused','The queue keeps filling; nothing is printing');
 };
 $('testBtn').onclick=async()=>{
-  await api('POST','queue_print',{kind:'test', actor:'agent', copies:1});
+  await api('POST','queue_print',OFFICE?{kind:'manifest_doc',test:true,actor:'agent'}:{kind:'test', actor:'agent', copies:1});
   loadQueue();
 };
 $('refreshBtn').onclick=loadQueue;
 
+if(OFFICE){
+  document.title='FR-Logistics · Manifest printer (Brother)';
+  $('agentName').textContent='Manifest print agent · Brother';
+  $('officeNote').style.display=''; $('labelNote').style.display='none';
+  $('stage').style.width='8.5in'; $('stage').style.height='11in';
+}
 setState('on','Starting…','Connecting to the queue');
 loadQueue();
 tick();

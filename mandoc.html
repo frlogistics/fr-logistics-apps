@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FR-Logistics · Outbound manifest</title>
+<!--
+  mandoc.html — draws the sealed manifest PDF on letter sheets so the office
+  print agent (print-agent.html?printer=office) can print it without a dialog.
+
+  Chrome cannot print a PDF viewer from an iframe silently, so every page is
+  drawn as an image. Same contract as dslabel.html: with ?embed=1 it posts
+  {frLabelReady} when the sheets are painted, or {frLabelError, message}.
+
+  URL: /mandoc.html?id=<manifest_id>[&embed=1]        (19-dec-2026)
+-->
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:Inter,Arial,sans-serif;background:#F4F6FB;color:#0F172A;padding:1rem;text-align:center}
+  body.embed{background:#fff;padding:0}
+  .sheet{width:8.5in;height:11in;background:#fff;margin:0 auto 1rem;overflow:hidden;box-shadow:0 1px 4px rgba(15,23,42,.18)}
+  body.embed .sheet{box-shadow:none;margin:0}
+  .sheet img{width:8.5in;height:11in;display:block;object-fit:contain}
+  .err{background:#FEF2F2;border:1px solid #FECACA;color:#991B1B;border-radius:10px;padding:1rem;max-width:420px;margin:0 auto}
+  @page{size:letter portrait;margin:0}
+  @media print{
+    html,body{margin:0!important;padding:0!important;background:#fff!important}
+    .sheet{box-shadow:none!important;margin:0!important;height:10.98in;break-after:page}
+    .sheet:last-child{break-after:auto}
+  }
+</style>
+</head>
+<body>
+<div id="sheets">Loading manifest…</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script>
+const U = new URLSearchParams(location.search);
+const EMBED = U.get('embed') === '1';
+const ID = (U.get('id') || '').trim();
+const DPI = 200;
+const box = document.getElementById('sheets');
+
+function fail(msg) {
+  box.innerHTML = '';
+  const d = document.createElement('div');
+  d.className = 'err';
+  d.textContent = msg;
+  box.appendChild(d);
+  if (EMBED) window.parent.postMessage({ frLabelError: true, message: msg }, '*');
+}
+
+async function main() {
+  if (EMBED) document.body.classList.add('embed');
+  if (!ID) return fail('Missing id.');
+  if (!window.pdfjsLib) return fail('PDF engine did not load (check the network).');
+  pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  try {
+    const r = await fetch(`/.netlify/functions/dropship-manifests?action=download_pdf&manifest_id=${encodeURIComponent(ID)}`);
+    if (!r.ok) throw new Error(`Manifest download failed (HTTP ${r.status})`);
+    const buf = await r.arrayBuffer();
+    if (String.fromCharCode(...new Uint8Array(buf.slice(0, 5))) !== '%PDF-') throw new Error('The manifest is not a PDF file.');
+    const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+    const sheets = [];
+    for (let n = 1; n <= pdf.numPages; n++) {
+      const page = await pdf.getPage(n);
+      const vp = page.getViewport({ scale: DPI / 72 });
+      const c = document.createElement('canvas');
+      c.width = Math.ceil(vp.width);
+      c.height = Math.ceil(vp.height);
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, c.width, c.height);
+      // 'print' intent: it keeps painting while the agent window is minimized.
+      await page.render({ canvasContext: ctx, viewport: vp, intent: 'print' }).promise;
+      const img = new Image();
+      img.alt = `Page ${n}`;
+      img.src = c.toDataURL('image/png');
+      await img.decode();
+      const s = document.createElement('div');
+      s.className = 'sheet';
+      s.appendChild(img);
+      sheets.push(s);
+    }
+    box.innerHTML = '';
+    sheets.forEach(s => box.appendChild(s));
+    if (EMBED) setTimeout(() => window.parent.postMessage({ frLabelReady: true, code: ID, pages: sheets.length }, '*'), 50);
+  } catch (e) {
+    fail(e.message || String(e));
+  }
+}
+main();
+</script>
+</body>
+</html>

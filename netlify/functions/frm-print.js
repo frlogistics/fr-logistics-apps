@@ -34,9 +34,17 @@
 // the app opens the PDF. A label that already printed can always be printed
 // again: that is a reprint, not a duplicate.
 //
+// TWO PRINTERS (19-dec-2026). Outbound manifests are letter-size documents and
+// go to the office Brother, not to the thermal printer. A browser cannot choose
+// a printer, so each printer has its own agent window: print-agent.html for
+// labels and print-agent.html?printer=office for the Brother. The queue keeps
+// them apart by kind: OFFICE_KINDS are only ever handed to an agent that asks
+// with printer=office, and that agent is never handed a label. An agent that
+// says nothing is a label agent, so windows opened before this keep working.
+//
 // Actions:
-//   GET  ?action=next_job&agent=…
-//   GET  ?action=print_queue
+//   GET  ?action=next_job&agent=…[&printer=office]
+//   GET  ?action=print_queue[&printer=office]
 //   GET  ?action=jobs_status&ids=<id,id,…>   (max 50)
 //   POST queue_print   { kind, code|ref_id, copies, actor }
 //   POST finish_job    { job_id, ok, error }
@@ -50,7 +58,9 @@ const ALLOWED_ORIGINS = [
 ];
 
 const SITE = 'https://apps.fr-logistics.net';
-const KINDS = ['container_label', 'inbound_label', 'pallet_label', 'release_label', 'dropship_label', 'test'];
+const KINDS = ['container_label', 'inbound_label', 'pallet_label', 'release_label', 'dropship_label', 'manifest_doc', 'test'];
+const OFFICE_KINDS = ['manifest_doc'];   // letter-size paper, office printer
+const OFFICE_TEST = 'TEST-OFFICE';       // code of the office agent's test page
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 exports.handler = async (event) => {
@@ -105,6 +115,7 @@ exports.handler = async (event) => {
       case 'pallet_label':    return `${SITE}/label.html?type=pallet&id=${enc(job.ref_id || '')}`;
       case 'release_label':   return `${SITE}/label.html?type=release&id=${enc(job.ref_id || '')}`;
       case 'dropship_label':  return `${SITE}/dslabel.html?id=${enc(job.ref_id || '')}`;
+      case 'manifest_doc':    return job.ref_id ? `${SITE}/mandoc.html?id=${enc(job.ref_id)}` : null;
       default: return null;   // 'test' is rendered by the agent itself
     }
   };
@@ -117,10 +128,11 @@ exports.handler = async (event) => {
       catch { return res(400, { error: 'Invalid JSON body' }); }
     }
     const action = (event.httpMethod === 'GET' ? qs.action : body.action) || '';
+    const printerFilter = `kind=${qs.printer === 'office' ? 'in' : 'not.in'}.(${OFFICE_KINDS.join(',')})`;
 
     if (action === 'next_job') {
       const agent = String(qs.agent || 'agent').slice(0, 60);
-      const queued = await sb('wh_print_jobs?status=eq.queued&select=*&order=created_at.asc&limit=1');
+      const queued = await sb(`wh_print_jobs?status=eq.queued&${printerFilter}&select=*&order=created_at.asc&limit=1`);
       if (!queued || !queued[0]) return res(200, { job: null });
 
       // Claim and filter on status in the same statement: if two polls overlap,
@@ -139,7 +151,7 @@ exports.handler = async (event) => {
     }
 
     if (action === 'print_queue') {
-      const rows = await sb('v_wh_print_queue?select=*&order=created_at.desc&limit=50');
+      const rows = await sb(`v_wh_print_queue?${printerFilter}&select=*&order=created_at.desc&limit=50`);
       const all = rows || [];
       return res(200, {
         jobs: all,
@@ -167,6 +179,30 @@ exports.handler = async (event) => {
 
       if (kind === 'test') {
         row.code = 'TEST';
+      } else if (kind === 'manifest_doc') {
+        // Two copies by default: one stays with the carrier, one comes back signed.
+        row.copies = Math.min(Math.max(parseInt(body.copies, 10) || 2, 1), 5);
+        if (body.test === true) {
+          row.code = OFFICE_TEST;
+          row.copies = 1;
+        } else {
+          const id = String(body.ref_id || '').trim();
+          if (!id) return res(400, { error: 'ref_id (manifest_id) is required for manifest_doc' });
+          const m = await sb(`dropship_manifests?manifest_id=eq.${enc(id)}&select=manifest_id,status&limit=1`);
+          if (!m || !m[0]) return res(404, { error: 'Manifest not found' });
+          if (m[0].status === 'open') {
+            return res(409, { error: 'NOT_SEALED', message: 'Generate the manifest first — an open one has no PDF.' });
+          }
+          // A second click while it waits must not print four sheets.
+          const open = await sb(
+            `v_wh_print_queue?kind=eq.manifest_doc&ref_id=eq.${enc(id)}&status=in.(queued,printing)` +
+            `&select=id,kind,code,copies,status,created_at,claimed_at,stalled&order=created_at.desc&limit=5`
+          );
+          const live = (open || []).find((j) => !j.stalled);
+          if (live) return res(200, { job: live, code: live.code, already_queued: true });
+          row.ref_id = id;
+          row.code = id;
+        }
       } else if (kind === 'container_label') {
         const c = await sb(`wh_containers?code=eq.${enc(String(body.code || '').trim())}&select=id,code&limit=1`);
         if (!c || !c[0]) return res(404, { error: 'Container not found', code: body.code || null });

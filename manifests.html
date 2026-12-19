@@ -613,6 +613,7 @@
 const API_BASE = '/.netlify/functions';
 const API_MANIFESTS     = `${API_BASE}/dropship-manifests`;
 const API_MANIFEST_EMAIL= `${API_BASE}/dropship-manifest-email`;
+const API_PRINT         = `${API_BASE}/frm-print`;
 
 // Carriers we manage.
 //
@@ -899,6 +900,11 @@ function renderSealedTable(tbody, rows) {
       el('td', {}, emailStatusCell(m)),
       el('td', {}, viewedStatusCell(m)),
       el('td', { style: 'text-align:right' }, el('div', { class: 'row-actions' }, [
+        el('button', {
+          class: 'btn btn-sm btn-primary',
+          onclick: (ev) => printManifest(m.manifest_id, ev.currentTarget),
+          title: 'Print 2 copies on the office Brother',
+        }, '🖨 Print ×2'),
         el('a', {
           class: 'btn btn-sm',
           href: `${API_MANIFESTS}?action=download_pdf&manifest_id=${encodeURIComponent(m.manifest_id)}`,
@@ -1032,6 +1038,92 @@ async function retryEmail(manifest_id) {
       : e.message;
     toast('error', 'Email send failed', detail, 9000);
   }
+}
+
+// ─── Print on the office Brother (19-dec-2026) ─────────────────────────
+// The page cannot choose a printer, so it queues the manifest and the office
+// print agent (print-agent.html?printer=office) prints it with no dialog.
+// "Sent" means Windows took it, not that paper came out. If nobody picks the
+// job up, the operator gets the PDF instead — and the job is taken out of the
+// queue first, so it cannot print on its own hours later.
+const PRINT_HINT_MS = 15000;    // say something if it is still waiting
+const PRINT_GIVEUP_MS = 120000; // a minimized agent can take a minute to wake up
+
+async function printManifest(manifest_id, btn) {
+  const label = '🖨 Print ×2';
+  const reset = () => { btn.disabled = false; btn.textContent = label; };
+  btn.disabled = true;
+  btn.textContent = 'Sending…';
+  let job;
+  try {
+    const r = await apiPost(API_PRINT, {
+      action: 'queue_print', kind: 'manifest_doc', ref_id: manifest_id, copies: 2, actor: getOperator(),
+    });
+    job = r.job;
+  } catch (e) {
+    reset();
+    toast('error', 'Could not send to the printer', (e.data && e.data.message) || e.message, 9000);
+    return;
+  }
+
+  const started = Date.now();
+  let offered = false;
+  let fallback = null;
+  const finish = () => { reset(); if (fallback) fallback.remove(); };
+  btn.textContent = 'Waiting…';
+  while (Date.now() - started < PRINT_GIVEUP_MS) {
+    await new Promise(r => setTimeout(r, 2000));
+    let j = null;
+    try { j = (await apiGet(`${API_PRINT}?action=jobs_status&ids=${encodeURIComponent(job.id)}`)).jobs[0]; }
+    catch (_) { continue; }
+    if (!j) continue;
+    if (j.status === 'done') {
+      finish();
+      toast('success', 'Sent to the Brother: 2 copies', `${manifest_id} · check that they came out`, 6000);
+      return;
+    }
+    if (j.status === 'cancelled') { finish(); return; }
+    if (j.status === 'failed') {
+      finish();
+      offerManifestPdf(manifest_id, job.id, 'The Brother could not print it', j.error || 'unknown error');
+      return;
+    }
+    if (!offered && j.status === 'queued' && Date.now() - started > PRINT_HINT_MS) {
+      offered = true;
+      fallback = offerManifestPdf(manifest_id, job.id, 'Still waiting for the Brother',
+        'Is the "Manifest print agent" window open on the PC with the Brother?');
+    }
+  }
+  reset();
+}
+
+function offerManifestPdf(manifest_id, job_id, title, body) {
+  const t = el('div', { class: 'toast error' }, [
+    el('div', { class: 'toast-title' }, title),
+    el('div', { class: 'toast-body' }, body),
+    el('div', { style: 'margin-top:8px;display:flex;gap:6px' }, [
+      el('button', { class: 'btn btn-sm', onclick: async () => {
+        // Opened inside the click, or the browser blocks it as a pop-up.
+        const w = window.open('', '_blank');
+        try {
+          const r = await apiPost(API_PRINT, { action: 'cancel_jobs', job_ids: [job_id], actor: getOperator() });
+          const now = (r.jobs || [])[0];
+          if (now && (now.status === 'printing' || now.status === 'done')) {
+            if (w) w.close();
+            toast('info', 'The Brother just took it', `${manifest_id} is printing — no need for the PDF.`, 6000);
+            t.remove();
+            return;
+          }
+        } catch (e) { console.warn('[manifests] cancel print job', e.message); }
+        const url = `${API_MANIFESTS}?action=download_pdf&manifest_id=${encodeURIComponent(manifest_id)}`;
+        if (w) w.location = url; else window.location = url;
+        t.remove();
+      } }, 'Open the PDF instead'),
+      el('button', { class: 'btn btn-sm', onclick: () => t.remove() }, 'Keep waiting'),
+    ]),
+  ]);
+  $('toastContainer').appendChild(t);
+  return t;
 }
 
 // ─── Boot ──────────────────────────────────────────────────────────────
