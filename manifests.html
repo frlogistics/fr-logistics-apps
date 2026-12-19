@@ -958,6 +958,12 @@ function openSealModal(manifest, packageCount, carrier) {
   $('sealId').textContent      = manifest.manifest_id;
   $('sealCarrier').textContent = carrier;
   $('sealCount').textContent   = String(packageCount);
+  // The button is shared by every carrier. After a successful seal it used to
+  // stay disabled on "Generating…", so the next carrier could not be sealed
+  // until the page was reloaded (19-dec-2026).
+  const btn = $('sealConfirmBtn');
+  btn.disabled = false;
+  btn.textContent = 'Generate manifest';
   $('sealModal').classList.add('show');
 }
 
