@@ -868,6 +868,12 @@ async function loadSealedManifests() {
   try {
     const data = await apiGet(`${API_MANIFESTS}?action=list&limit=100`);
     const rows = (data.manifests || []).filter(m => m.status !== 'open');
+    // Newest SEALED first. The server sorts by when each manifest was opened,
+    // and a slow carrier's can stay open for days: MailAmericas opened on
+    // 7-dec and sealed on 19-dec showed up far down the list, as if it had
+    // never been sealed (19-dec-2026).
+    const sealedAt = (m) => Date.parse(m.sealed_at || m.created_at) || 0;
+    rows.sort((x, y) => sealedAt(y) - sealedAt(x));
     renderSealedTable(tbody, rows);
   } catch (e) {
     tbody.innerHTML = '';
