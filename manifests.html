@@ -364,6 +364,16 @@
   .sealed-wrap .data-table th, .sealed-wrap .data-table td { white-space: nowrap; padding-left: 10px; padding-right: 10px; }
   .sealed-wrap .data-table th:first-child, .sealed-wrap .data-table td:first-child { padding-left: 16px; }
   .sealed-wrap .data-table td.mono { font-size: 12px; }
+  .row-actions .lbl { white-space: pre; }
+  /* The actions stay in view while the rest of the table scrolls under them. */
+  .sealed-wrap .data-table th:last-child { position: sticky; right: 0; background: #f8fafc; }
+  .sealed-wrap .data-table td:last-child:not([colspan]) { position: sticky; right: 0; background: #fff; }
+  .sealed-wrap .data-table tr:hover td:last-child:not([colspan]) { background: #f8fafc; }
+  @media (max-width: 1500px) { .row-actions .lbl { display: none; } }  /* icons only; the name is in the tooltip */
+  @media (max-width: 1250px) {
+    .sealed-wrap .data-table th:nth-child(3), .sealed-wrap .data-table td:nth-child(3),
+    .sealed-wrap .data-table th:nth-child(7), .sealed-wrap .data-table td:nth-child(7) { display: none; }
+  }
 
   .email-status {
     display: inline-flex;
@@ -924,24 +934,24 @@ function renderSealedTable(tbody, rows) {
           href: `${API_MANIFESTS}?action=download_pdf&manifest_id=${encodeURIComponent(m.manifest_id)}`,
           target: '_blank',
           title: 'Download PDF',
-        }, '📄 PDF'),
+        }, ['📄', el('span', { class: 'lbl' }, ' PDF')]),
         el('a', {
           class: 'btn btn-sm',
           href: `${API_MANIFESTS}?action=download_csv&manifest_id=${encodeURIComponent(m.manifest_id)}`,
           target: '_blank',
           title: 'Download CSV',
-        }, '📊 CSV'),
+        }, ['📊', el('span', { class: 'lbl' }, ' CSV')]),
         el('a', {
           class: 'btn btn-sm',
           href: `/m/${m.public_token}`,
           target: '_blank',
           title: 'Open public verification page',
-        }, '🔗 Public'),
+        }, ['🔗', el('span', { class: 'lbl' }, ' Public')]),
         el('button', {
           class: 'btn btn-sm',
           onclick: () => retryEmail(m.manifest_id),
           title: m.email_sent_at ? 'Resend email' : 'Send email',
-        }, m.email_sent_at ? '↻ Resend' : '✉ Send'),
+        }, m.email_sent_at ? ['↻', el('span', { class: 'lbl' }, ' Resend')] : ['✉', el('span', { class: 'lbl' }, ' Send')]),
       ])),
     ]);
     tbody.appendChild(tr);
