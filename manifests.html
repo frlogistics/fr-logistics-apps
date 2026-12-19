@@ -182,14 +182,21 @@
   .btn-sm { padding: 6px 12px; font-size: 12px; }
   .btn[disabled] { opacity: 0.5; cursor: not-allowed; }
 
-  /* ── Open Manifest Card ── */
+  /* ── Open Manifest Cards: one per carrier, side by side (19-dec-2026) ── */
+  #openManifestSlot {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(335px, 100%), 1fr));
+    gap: 20px;
+    margin-bottom: 32px;
+  }
   .open-card {
     background: #fff;
     border: 1px solid var(--border);
     border-left: 4px solid var(--fr-teal);
     border-radius: 12px;
-    padding: 24px 28px;
-    margin-bottom: 32px;
+    padding: 18px 18px;
+    min-width: 0;
+    container-type: inline-size;
     box-shadow: var(--shadow);
   }
   .open-card-header {
@@ -221,6 +228,21 @@
     70%  { box-shadow: 0 0 0 10px rgba(0, 180, 166, 0); }
     100% { box-shadow: 0 0 0 0 rgba(0, 180, 166, 0); }
   }
+  .open-card-header .btn { white-space: nowrap; flex: none; padding: 8px 11px; font-size: 12px; }
+  .open-card-meta.one-line { white-space: nowrap; }
+  /* Narrow card: the outbound number is never cut; the order goes to the tooltip. */
+  .open-card .preview-table .mono { font-size: 11px; }
+  @container (max-width: 440px) {
+    .open-card-title { font-size: 15px; gap: 8px; }
+    .stat-value { font-size: 16px; }
+    .open-card .preview-table th:nth-child(2), .open-card .preview-table td:nth-child(2) { display: none; }
+  }
+  .open-card-eyebrow {
+    font-size: 10px; font-weight: 700; letter-spacing: 0.8px; text-transform: uppercase;
+    color: var(--muted); margin-bottom: 4px;
+  }
+  .open-card .preview-table { table-layout: fixed; font-size: 12px; }
+  .open-card .preview-table th, .open-card .preview-table td { padding: 8px 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .open-card-meta {
     color: var(--muted);
     font-size: 12px;
@@ -228,24 +250,26 @@
   }
   .open-card-stats {
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 16px;
-    margin-bottom: 20px;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+    margin-bottom: 14px;
   }
   .stat-tile {
     background: #f8fafc;
     border: 1px solid var(--border);
     border-radius: 8px;
-    padding: 16px;
+    padding: 12px 8px;
     text-align: center;
+    min-width: 0;
   }
   .stat-value {
     font-family: 'Syne', sans-serif;
-    font-size: 28px;
+    font-size: 20px;
     font-weight: 800;
     color: var(--fr-navy);
-    line-height: 1;
+    line-height: 1.1;
     margin-bottom: 4px;
+    white-space: nowrap;
   }
   .stat-label {
     font-size: 10px;
@@ -364,7 +388,7 @@
   .sealed-wrap .data-table th, .sealed-wrap .data-table td { white-space: nowrap; padding-left: 10px; padding-right: 10px; }
   .sealed-wrap .data-table th:first-child, .sealed-wrap .data-table td:first-child { padding-left: 16px; }
   .sealed-wrap .data-table td.mono { font-size: 12px; }
-  .row-actions .lbl { white-space: pre; }
+  .row-actions .lbl { white-space: pre; margin-left: -4px; }
   /* The actions stay in view while the rest of the table scrolls under them. */
   .sealed-wrap .data-table th:last-child { position: sticky; right: 0; background: #f8fafc; }
   .sealed-wrap .data-table td:last-child:not([colspan]) { position: sticky; right: 0; background: #fff; }
@@ -797,12 +821,13 @@ function renderOpenCard(card, carrier, data) {
 
   // Card header
   const headerLeft = el('div', {}, [
+    el('div', { class: 'open-card-eyebrow' }, 'Active manifest'),
     el('div', { class: 'open-card-title' }, [
       el('span', { class: 'pulse-dot' }),
-      `Active Manifest · ${carrier}`,
+      carrier,
     ]),
-    el('div', { class: 'open-card-meta' }, m
-      ? `${m.manifest_id} · opened ${ago(m.created_at)}`
+    el('div', { class: 'open-card-meta' + (m ? ' one-line' : '') }, m
+      ? m.manifest_id
       : 'No open manifest yet — will be created automatically when the first package ships.'
     ),
   ]);
@@ -832,7 +857,6 @@ function renderOpenCard(card, carrier, data) {
     statTile(packages.length, 'Packages'),
     statTile(uniqueClients(packages), 'Clients'),
     statTile(ago(m.created_at), 'Opened'),
-    statTile(m.public_token || '—', 'Token'),
   ]);
   card.appendChild(stats);
 
@@ -844,18 +868,17 @@ function renderOpenCard(card, carrier, data) {
   } else {
     const table = el('table', { class: 'preview-table' }, [
       el('thead', {}, el('tr', {}, [
-        el('th', {}, 'Outbound'),
-        el('th', {}, 'Inbound'),
-        el('th', {}, 'Order'),
+        el('th', { style: 'width:135px' }, 'Outbound'),
+        el('th', { style: 'width:165px' }, 'Order'),
         el('th', {}, 'Content'),
-        el('th', { style: 'text-align:right' }, 'Shipped'),
       ])),
-      el('tbody', {}, packages.slice(0, 8).map(p => el('tr', {}, [
-        el('td', { class: 'mono truncate' }, p.outbound_tracking || '—'),
-        el('td', { class: 'mono truncate' }, p.tracking_number || '—'),
+      el('tbody', {}, packages.slice(0, 8).map(p => el('tr', {
+        // What no longer fits in a half-width card is one hover away.
+        title: `Inbound ${p.tracking_number || '—'} · Order ${p.order_id || '—'} · ${p.content || '—'} · shipped ${ago(p.shipped_at)}`,
+      }, [
+        el('td', { class: 'mono' }, p.outbound_tracking || '—'),
         el('td', { class: 'mono' }, p.order_id || '—'),
-        el('td', { class: 'truncate' }, p.content || '—'),
-        el('td', { style: 'text-align:right;color:var(--muted);font-size:11.5px' }, ago(p.shipped_at)),
+        el('td', {}, p.content || '—'),
       ]))),
     ]);
     card.appendChild(table);
