@@ -233,8 +233,10 @@
   /* Narrow card: the outbound number is never cut; the order goes to the tooltip. */
   .open-card .preview-table .mono { font-size: 11px; }
   @container (max-width: 440px) {
-    .open-card-title { font-size: 15px; gap: 8px; }
-    .stat-value { font-size: 16px; }
+    /* Syne is a very wide face: title on its own line, button full width below. */
+    .open-card-title { font-size: 16px; gap: 8px; }
+    .open-card-header { flex-direction: column; align-items: stretch; gap: 12px; }
+    .open-card-header .hdr-actions, .open-card-header .btn { width: 100%; justify-content: center; }
     .open-card .preview-table th:nth-child(2), .open-card .preview-table td:nth-child(2) { display: none; }
   }
   .open-card-eyebrow {
@@ -262,8 +264,8 @@
     text-align: center;
     min-width: 0;
   }
-  .stat-value {
-    font-family: 'Syne', sans-serif;
+  .stat-value, .stat-value.mono {
+    font-family: 'DM Sans', sans-serif;   /* Syne does not fit "18d ago" in a third of a card */
     font-size: 20px;
     font-weight: 800;
     color: var(--fr-navy);
