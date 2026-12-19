@@ -1630,6 +1630,11 @@
         toast(`${action === "ship" ? "Shipped" : "Reverted"}, but SkuVault was NOT updated: ${j.skuvault.error || "error"}. Retry from the detail panel.`, { error: true, ms: 10000 });
       } else {
         toast(actionMessage(action, row.tracking_number));
+        // Day 13: shipped → done with this order. Close its drawer and leave
+        // the cursor in the scan bar, ready for the next tracking. Every ship
+        // path ends here (button, packaging modal, link outbound, group).
+        // The SkuVault-failed case above keeps it open: the retry lives there.
+        if (action === "ship") readyForNextScan(row);
       }
     } catch (e) {
       // Guard Opción 2 (backend): orphan sin email/label no puede pasar a received.
@@ -1657,6 +1662,20 @@
     } finally {
       btns.forEach(b => b.disabled = false);
     }
+  }
+
+  // Day 13 (2026-12-19): only closes the drawer if it still shows the order
+  // that was just shipped, and never steals the cursor from an open modal.
+  function readyForNextScan(row) {
+    const open = $("#detail").classList.contains("open");
+    if (open && $("#dTracking").textContent !== row.tracking_number) return;
+    if (open) closeDetail();
+    setTimeout(() => {
+      if (document.querySelector(".modal.open, .modal-backdrop.open")) return;
+      const scan = $("#scan");
+      scan.focus();
+      scan.select();
+    }, 40);
   }
 
   // ─── Day 8: packaging helpers ─────────────────────────────────────────────
