@@ -67,6 +67,10 @@
 // Day 12 (2026-12-16): labels are stored as application/pdf even when the mail
 //        client attached them as octet-stream. See labelContentType().
 //
+// Day 13 (2026-12-19): MAILAMERICAS INTERNATIONAL labels (Shop World's own web
+//        store, "TODUMI"). Carrier and number now come from the label. See
+//        findMailAmericasIntl().
+//
 // Model: 1 Gmail message = 1 OUTBOUND ORDER = 1 DB row.
 //        (N rows may share one inbound tracking_number.)
 // Idempotent: uses (client_id, tracking_number, COALESCE(order_id,'')) unique
@@ -434,6 +438,39 @@ function extractFedexTracking(rawText) {
   return (digits.length === 12 || digits.length === 15) ? digits : null;
 }
 
+// ─── Day 13 (2026-12-19): MailAmericas INTERNATIONAL number ─────────────────
+// Labels MailAmericas issues itself (not through Mercado Envíos), verified on
+// two real ones: MLAR128709469EX ("ARG - EXPRESS") and MLCL005174017R (Chile).
+// Format: "ML" + country + 9 digits + service letters. The 9th digit is the
+// postal (UPU S10) check digit of the other eight — both labels pass — so a
+// random run of characters is not taken for a tracking.
+//
+// On the Argentina label the word MailAmericas is a logo IMAGE, absent from the
+// text, so the number itself is what identifies the carrier.
+//
+// Looks in the file name first (clean, complete) and then in the label text.
+const MA_INTL_RE = /(?<![A-Z0-9])ML[A-Z]{2}(\d{8})(\d)[A-Z]{1,2}(?![A-Z0-9])/g;
+
+function s10CheckOk(eight, check) {
+  const w = [8, 6, 4, 2, 3, 5, 9, 7];
+  let sum = 0;
+  for (let i = 0; i < 8; i++) sum += Number(eight[i]) * w[i];
+  let c = 11 - (sum % 11);
+  if (c === 10) c = 0;
+  if (c === 11) c = 5;
+  return c === Number(check);
+}
+
+function findMailAmericasIntl(...sources) {
+  for (const src of sources) {
+    if (!src) continue;
+    for (const m of String(src).toUpperCase().matchAll(MA_INTL_RE)) {
+      if (s10CheckOk(m[1], m[2])) return m[0];
+    }
+  }
+  return null;
+}
+
 async function extractBarcodeFromPDF(pdfBuffer, filenameId, cfgPattern = null) {
   if (!pdfBuffer) return null;
 
@@ -443,7 +480,8 @@ async function extractBarcodeFromPDF(pdfBuffer, filenameId, cfgPattern = null) {
     text = data?.text || "";
   } catch (err) {
     console.warn(`[pdf-extract] parse failed: ${err.message}`);
-    return null;
+    const intl = findMailAmericasIntl(filenameId);
+    return intl ? { barcode: intl, source: "filename_mailamericas_intl", carrier: "MailAmericas" } : null;
   }
 
   // Normalize: strip whitespace so spaced-out barcodes match
@@ -460,6 +498,14 @@ async function extractBarcodeFromPDF(pdfBuffer, filenameId, cfgPattern = null) {
     if (fx) return { barcode: fx, source: "pdf_fedex_tracking_id", carrier };
     const fxCandidates = [...new Set((text.match(/[A-Z0-9]{8,}/gi) || []))].slice(0, 12);
     return { barcode: null, source: "fedex_no_match", hint: fxCandidates, carrier };
+  }
+
+  // Day 13: MailAmericas international. Before the client pattern for the same
+  // reason as FedEx: Shop World's "first 11 digits" would take the recipient's
+  // PHONE number as the tracking. Skipped when the label says Chilexpress.
+  if (carrier !== "Chilexpress") {
+    const intl = findMailAmericasIntl(filenameId, text);
+    if (intl) return { barcode: intl, source: "mailamericas_intl", carrier: "MailAmericas" };
   }
 
   // Pattern 0 — per-client pattern from config. Highest priority.
