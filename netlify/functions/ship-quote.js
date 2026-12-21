@@ -978,6 +978,62 @@ async function actionPending() {
   });
 }
 
+// ─── All quotes (board in ship-quote.html, 2026-12-21) ──────────────────────
+// Every quote of every client (latest 600), with a display status:
+//   requested = the client's portal request FR has not priced yet
+//   expired   = sent, and valid_until is past (the row itself stays 'sent')
+// plus a lowercase search text with recipients / cities / refs so the page
+// can filter without another round trip. FR cost and markup never matter
+// here, only what the client was quoted.
+export function viewStatus(q, today) {
+  if (q.status === "draft") return String(q.created_by || "").startsWith("portal:") ? "requested" : "draft";
+  if (q.status === "sent" && q.valid_until && q.valid_until < today) return "expired";
+  return q.status;
+}
+async function actionList() {
+  const cols = "id,quote_code,client_id,client_code,status,reference,order_count,grand_total,valid_until,created_at,updated_at,sent_at,approved_at,ordered_at,created_by,updated_by,meta,orders";
+  const rows = (await sb(`ship_quotes?select=${cols}&order=created_at.desc&limit=600`)) || [];
+  const ids = [...new Set(rows.map((q) => q.client_id))];
+  const names = {};
+  if (ids.length) {
+    const c = await sb(`fr_clients?id=in.(${ids.join(",")})&select=id,company,name`);
+    (c || []).forEach((x) => { names[x.id] = x.company || x.name; });
+  }
+  const approvedIds = rows.filter((q) => q.status === "approved").map((q) => q.id);
+  const booked = new Set();
+  if (approvedIds.length) {
+    const f = await sb(`portal_freight_shipments?quote_id=in.(${approvedIds.join(",")})&select=quote_id,order_n`);
+    (f || []).forEach((x) => booked.add(`${x.quote_id}:${x.order_n}`));
+  }
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  const quotes = rows.map((q) => {
+    const orders = Array.isArray(q.orders) ? q.orders : [];
+    const view = viewStatus(q, today);
+    const meta = q.meta || {};
+    const dest = orders.map((o) => [o.name || o.company, [o.city, o.state].filter(Boolean).join(", ")].filter(Boolean).join(" · "));
+    const modes = [...new Set(orders.map((o) => o.mode).filter(Boolean))];
+    const boxes = orders.reduce((n, o) => n + (Array.isArray(o.cartons) ? o.cartons.reduce((m, c) => m + (Number(c.qty) || 0), 0) : Number(o.boxes) || 0), 0);
+    return {
+      id: q.id, quote_code: q.quote_code, client_id: q.client_id,
+      client: names[q.client_id] || q.client_code || "Client", client_code: q.client_code,
+      status: q.status, view, reference: q.reference || "",
+      order_count: q.order_count || orders.length, boxes, modes,
+      grand_total: round2(q.grand_total), valid_until: q.valid_until,
+      created_at: q.created_at, updated_at: q.updated_at, sent_at: q.sent_at,
+      approved_at: q.approved_at, ordered_at: q.ordered_at,
+      source: String(q.created_by || "").startsWith("portal:") ? "portal" : "fr",
+      created_by: q.created_by || null, updated_by: q.updated_by || null,
+      client_answer: meta.client_approved_by ? `accepted by ${meta.client_approved_by}` : meta.client_voided_by ? `voided by ${meta.client_voided_by}` : null,
+      request_note: clip(meta.request_note, 300) || null,
+      needs_action: view === "requested" || (q.status === "approved" && !isHandled(q, booked)),
+      destinations: dest.slice(0, 4), more_destinations: Math.max(0, dest.length - 4),
+      search: [q.quote_code, q.reference, names[q.client_id], q.client_code, ...orders.flatMap((o) => [o.ref, o.name, o.company, o.city, o.state, o.zip])]
+        .filter(Boolean).join(" ").toLowerCase(),
+    };
+  });
+  return j({ ok: true, today, quotes });
+}
+
 async function actionMarkHandled(b, actor) {
   const q = await getQuote(b.id);
   if (q.status !== "approved") throw new HttpError(409, "Only an accepted quote can be marked done.");
@@ -1172,6 +1228,7 @@ export default async function handler(req) {
       if (action === "client") return await actionClient(url);
       if (action === "quote") return await actionQuote(url);
       if (action === "pending") return await actionPending();
+      if (action === "list") return await actionList();
       throw new HttpError(400, `unknown GET action: ${action || "(none)"}`);
     }
     if (req.method === "POST") {

@@ -96,11 +96,63 @@ td input,td select{padding:5px 6px}
 .pend{display:flex;gap:10px;align-items:center;flex-wrap:wrap;border:1px solid var(--line);border-left:5px solid var(--yellow);border-radius:8px;padding:9px 10px;margin-top:8px;font-size:13px}
 .pend.acc{border-left-color:var(--green)}
 .pend .pt{flex:1 1 320px;min-width:0}
+
+/* ── Quotes board (2026-12-21) ── */
+.st-requested{background:#7C3AED;color:#fff}
+main>*{min-width:0}
+.kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin-bottom:12px}
+.kpi{border:1px solid var(--line);border-radius:8px;padding:9px 11px;background:#fff;cursor:pointer}
+.kpi:hover{border-color:var(--teal)}
+.kpi .k{font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.3px}
+.kpi .v{font-size:20px;font-weight:800;color:var(--navy);margin-top:2px}
+.kpi .s{font-size:11.5px;color:var(--muted)}
+.kpi.hot{border-left:4px solid #7C3AED}.kpi.warn{border-left:4px solid var(--yellow)}.kpi.good{border-left:4px solid var(--green)}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.tab{background:#fff;color:var(--navy);border:1px solid #CBD5E1;border-radius:16px;padding:5px 11px;font-size:12.5px}
+.tab .n{display:inline-block;min-width:18px;margin-left:5px;padding:0 5px;border-radius:9px;background:#E2E8F0;color:#334155;font-size:11px;text-align:center}
+.tab.on{background:var(--navy);color:#fff;border-color:var(--navy)}.tab.on .n{background:rgba(255,255,255,.2);color:#fff}
+.tab.alert-tab .n{background:#7C3AED;color:#fff}
+.bfilters{display:grid;grid-template-columns:2fr 1.4fr 1fr auto;gap:8px;margin-bottom:10px;align-items:end}
+.btable{border:1px solid var(--line);border-radius:8px;overflow:auto;max-height:520px}
+.btable table{font-size:12.5px}
+.btable th{position:sticky;top:0;background:#F1F5F9;text-align:left;padding:8px;font-size:11px;text-transform:uppercase;color:var(--muted);letter-spacing:.3px;cursor:pointer;white-space:nowrap;user-select:none}
+.btable th.ns{cursor:default}
+.btable td{padding:8px;border-top:1px solid var(--line);vertical-align:top}
+.btable tr.qrow{cursor:pointer}.btable tr.qrow:hover td{background:#F8FAFC}
+.btable tr.qrow.cur td{background:#EFF6FF}
+.btable tr.qrow.act td:first-child{box-shadow:inset 4px 0 0 #7C3AED}
+.sub{font-size:11.5px;color:var(--muted);margin-top:2px}
+.dest{font-size:11.5px;color:#334155;line-height:1.35}
+@media (max-width:900px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.bfilters{grid-template-columns:1fr 1fr}}
 </style>
 </head>
 <body>
 <header><h1>🚚 Shipping Quoter</h1><span>Parcel rates from ShipStation · LTL from uShip · FR prep and markup · quote email for the client</span></header>
 <main>
+
+  <!-- 00 · All quotes board (2026-12-21) -->
+  <details class="card" id="cardBoard" open>
+    <summary>Quotes <span class="sm" id="boardSub">loading…</span></summary>
+    <div class="kpis" id="boardKpis"></div>
+    <div class="tabs" id="boardTabs"></div>
+    <div class="bfilters">
+      <div><label for="bSearch">Search</label><input id="bSearch" placeholder="Quote #, reference, client, recipient, city, ZIP…"></div>
+      <div><label for="bClient">Client</label><select id="bClient"><option value="">All clients</option></select></div>
+      <div><label for="bPeriod">Created</label><select id="bPeriod">
+        <option value="30">Last 30 days</option><option value="90" selected>Last 90 days</option><option value="365">Last 12 months</option><option value="0">All time</option></select></div>
+      <div><button class="sec" id="bRefresh" type="button">Refresh</button></div>
+    </div>
+    <div class="btable"><table>
+      <thead><tr>
+        <th data-sort="quote_code">Quote</th><th data-sort="client">Client</th><th class="ns">Ship to</th>
+        <th data-sort="order_count" class="num">Orders</th><th data-sort="grand_total" class="num">Total</th>
+        <th data-sort="view">Status</th><th data-sort="created_at">Created</th><th data-sort="last">Last activity</th>
+      </tr></thead>
+      <tbody id="boardBody"><tr><td colspan="8" class="muted">Loading quotes…</td></tr></tbody>
+    </table></div>
+    <div class="small muted" id="boardFoot" style="margin-top:6px"></div>
+    <div id="msgBoard" class="msg"></div>
+  </details>
 
   <!-- 0 · Waiting for FR (same numbers as the badge in the Apps Portal) -->
   <section class="card hide" id="cardPending">
@@ -533,7 +585,7 @@ async function loadPending() {
   try {
     const p = await api('GET', { action: 'pending' });
     const n = p.requests.length + p.accepted.length;
-    $('cardPending').classList.toggle('hide', !n);
+    $('cardPending').classList.add('hide'); // shown in the Quotes board ("Needs you") since 2026-12-21
     $('pendCount').textContent = `(${n})`;
     $('pendList').innerHTML = p.accepted.map((q) => pendRow(q, 'acc')).join('') + p.requests.map((q) => pendRow(q, 'req')).join('');
   } catch (e) { console.warn('[ship-quote] pending list', e); }
@@ -549,10 +601,131 @@ $('pendList').addEventListener('click', async (ev) => {
   }
   if (!confirm(`Mark ${b.dataset.code} as done? It leaves this list; the quote itself doesn't change.`)) return;
   b.disabled = true;
-  try { await api('POST', { action: 'mark_handled', id: b.dataset.id }); await loadPending(); }
+  try { await api('POST', { action: 'mark_handled', id: b.dataset.id }); await loadPending(); scheduleBoard(); }
   catch (e) { b.disabled = false; msg('msgPending', 'err', e.message); }
 });
 setInterval(() => { if (!document.hidden) loadPending(); }, 120000);
+
+// ─── Quotes board (2026-12-21) ──────────────────────────────────────────────
+// Every quote of every client by status, with search and filters. A row opens
+// the quote in the editor below. Data: GET ?action=list (ship-quote.js).
+const BOARD = { rows: [], today: '', tab: 'needs', sort: 'created_at', dir: -1, timer: null };
+const VIEW_LABEL = {
+  requested: 'requested', draft: 'draft', sent: 'sent', expired: 'expired',
+  approved: 'accepted', ordered: 'ordered', cancelled: 'voided',
+};
+const BOARD_TABS = [
+  ['needs', 'Needs you'], ['all', 'All'], ['requested', 'Requested'], ['draft', 'Draft'], ['sent', 'Waiting on client'],
+  ['approved', 'Accepted'], ['ordered', 'Ordered'], ['expired', 'Expired'], ['cancelled', 'Voided'],
+];
+function bDays(a, b) { return Math.round((Date.parse(a + 'T12:00:00Z') - Date.parse(b + 'T12:00:00Z')) / 86400000); }
+function bDate(iso) { if (!iso) return '—'; const d = new Date(String(iso).length === 10 ? iso + 'T12:00:00' : iso); return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) + (d.getFullYear() !== new Date().getFullYear() ? ' ' + d.getFullYear() : ''); }
+function bLast(q) { return q.ordered_at || q.approved_at || q.sent_at || q.updated_at || q.created_at; }
+function bStatusLine(q) {
+  if (q.view === 'requested') return 'From the portal · price it' + (q.request_note ? ' · note' : '');
+  if (q.view === 'sent') { const d = q.valid_until ? bDays(q.valid_until, BOARD.today) : null; return d == null ? 'Sent' : d === 0 ? 'Expires today' : `Valid ${d} more day${d === 1 ? '' : 's'}`; }
+  if (q.view === 'expired') return q.valid_until ? `Expired ${bDate(q.valid_until)}` : 'Expired';
+  if (q.view === 'approved') return (q.client_answer || 'Accepted') + (q.needs_action ? ' · create the orders' : ' · handled');
+  if (q.view === 'cancelled') return q.client_answer || 'Cancelled by FR';
+  if (q.view === 'ordered') return 'Orders created';
+  return q.source === 'portal' ? 'Portal request reopened' : 'Not sent yet';
+}
+function bInPeriod(q) {
+  const days = Number($('bPeriod').value);
+  if (!days) return true;
+  return Date.now() - Date.parse(q.created_at) <= days * 86400000 || q.needs_action || q.view === 'sent';
+}
+function bBase() {
+  const term = $('bSearch').value.trim().toLowerCase();
+  const cid = $('bClient').value;
+  return BOARD.rows.filter((q) => (!cid || q.client_id === cid) && bInPeriod(q) && (!term || term.split(/\s+/).every((w) => q.search.includes(w))));
+}
+function bMatchTab(q, tab) { return tab === 'all' ? true : tab === 'needs' ? q.needs_action : q.view === tab; }
+function renderBoard() {
+  const base = bBase();
+  // tabs with counts
+  $('boardTabs').innerHTML = BOARD_TABS.map(([k, lbl]) => {
+    const n = base.filter((q) => bMatchTab(q, k)).length;
+    return `<button type="button" class="tab${BOARD.tab === k ? ' on' : ''}${k === 'needs' && n ? ' alert-tab' : ''}" data-tab="${k}">${esc(lbl)}<span class="n">${n}</span></button>`;
+  }).join('');
+  // KPIs (over the client/search/period filter)
+  const sum = (arr) => arr.reduce((s, q) => s + (Number(q.grand_total) || 0), 0);
+  const needs = base.filter((q) => q.needs_action);
+  const sent = base.filter((q) => q.view === 'sent');
+  const acc = base.filter((q) => q.view === 'approved');
+  const month = BOARD.today.slice(0, 7);
+  const won = base.filter((q) => (q.view === 'approved' || q.view === 'ordered') && String(q.approved_at || '').slice(0, 7) === month);
+  const decided = base.filter((q) => ['approved', 'ordered', 'cancelled', 'expired'].includes(q.view));
+  const wins = decided.filter((q) => q.view === 'approved' || q.view === 'ordered').length;
+  const soon = sent.filter((q) => q.valid_until && bDays(q.valid_until, BOARD.today) <= 2).length;
+  $('boardKpis').innerHTML = [
+    ['hot', 'needs', 'Needs you', needs.length, `${base.filter((q) => q.view === 'requested').length} to price · ${needs.filter((q) => q.view === 'approved').length} to ship`],
+    ['warn', 'sent', 'Waiting on client', sent.length, `${usd(sum(sent))}${soon ? ` · ${soon} expiring` : ''}`],
+    ['good', 'approved', 'Accepted', acc.length, usd(sum(acc))],
+    ['good', 'all', 'Won this month', usd(sum(won)), `${won.length} quote${won.length === 1 ? '' : 's'}`],
+    ['', 'all', 'Win rate', decided.length ? Math.round(100 * wins / decided.length) + '%' : '—', `${wins} of ${decided.length} decided`],
+  ].map(([cls, tab, k, v, sub]) => `<div class="kpi ${cls}" data-tab="${tab}"><div class="k">${esc(k)}</div><div class="v">${esc(String(v))}</div><div class="s">${esc(sub)}</div></div>`).join('');
+  // rows
+  const rows = base.filter((q) => bMatchTab(q, BOARD.tab));
+  const key = BOARD.sort, dir = BOARD.dir;
+  const val = (q) => key === 'last' ? bLast(q) : key === 'view' ? Object.keys(VIEW_LABEL).indexOf(q.view) : q[key];
+  rows.sort((a, b) => { const x = val(a), y = val(b); return (x > y ? 1 : x < y ? -1 : 0) * dir; });
+  const cur = S.quote && S.quote.id;
+  $('boardBody').innerHTML = rows.length ? rows.map((q) => `<tr class="qrow${q.id === cur ? ' cur' : ''}${q.needs_action ? ' act' : ''}" data-id="${esc(q.id)}" data-client="${esc(q.client_id)}">
+      <td><span class="mono" style="white-space:nowrap"><b>${esc(q.quote_code)}</b></span>${q.reference && q.reference !== 'Portal request' ? `<div class="sub">${esc(q.reference)}</div>` : ''}</td>
+      <td>${esc(q.client)}${q.source === 'portal' ? '<div class="sub">via portal</div>' : ''}</td>
+      <td class="dest">${q.destinations.map(esc).join('<br>') || '—'}${q.more_destinations ? `<div class="sub">+${q.more_destinations} more</div>` : ''}</td>
+      <td class="num">${q.order_count}<div class="sub">${q.boxes ? q.boxes + (q.boxes === 1 ? ' box' : ' boxes') : ''}${q.modes.includes('ltl') ? ' · LTL' : ''}</div></td>
+      <td class="num"><b>${q.view === 'requested' ? '—' : usd(q.grand_total)}</b></td>
+      <td><span class="chip st-${q.view === 'requested' ? 'requested' : q.status === 'sent' && q.view === 'expired' ? 'expired' : q.status}">${esc(VIEW_LABEL[q.view] || q.view)}</span><div class="sub">${esc(bStatusLine(q))}</div>${q.view === 'approved' && q.needs_action ? `<button class="sec icon" data-done="${esc(q.id)}" data-code="${esc(q.quote_code)}" title="Orders already created another way (CSV, pickup…)" style="margin-top:4px">Mark done</button>` : ''}</td>
+      <td>${esc(bDate(q.created_at))}</td>
+      <td>${esc(agoText(bLast(q)))}</td></tr>`).join('')
+    : `<tr><td colspan="8" class="muted" style="padding:14px">No quotes ${BOARD.tab === 'needs' ? 'need you right now 🎉' : 'match these filters'}.</td></tr>`;
+  document.querySelectorAll('#cardBoard th[data-sort]').forEach((th) => {
+    th.textContent = th.textContent.replace(/ [▲▼]$/, '') + (th.dataset.sort === key ? (dir > 0 ? ' ▲' : ' ▼') : '');
+  });
+  $('boardSub').textContent = `${needs.length} need you · ${sent.length} waiting on clients · ${BOARD.rows.length} total`;
+  $('boardFoot').textContent = `Showing ${rows.length} of ${base.length}. Click a row to open it below. "Expired" = sent and past its valid-until date.`;
+}
+async function loadBoard() {
+  try {
+    const j = await api('GET', { action: 'list' });
+    BOARD.rows = j.quotes || []; BOARD.today = j.today || todayMiami();
+    const sel = $('bClient'), keep = sel.value;
+    const clients = [...new Map(BOARD.rows.map((q) => [q.client_id, q.client])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
+    sel.innerHTML = '<option value="">All clients</option>' + clients.map(([id, n]) => `<option value="${esc(id)}">${esc(n)}</option>`).join('');
+    sel.value = keep;
+    if (BOARD.tab === 'needs' && !BOARD.rows.some((q) => q.needs_action) && !BOARD.loadedOnce) BOARD.tab = 'all';
+    BOARD.loadedOnce = true;
+    renderBoard(); clr('msgBoard');
+  } catch (e) { msg('msgBoard', 'err', 'Quotes could not be loaded: ' + e.message); }
+}
+function scheduleBoard() { clearTimeout(BOARD.timer); BOARD.timer = setTimeout(loadBoard, 600); }
+$('boardTabs').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (!b) return; BOARD.tab = b.dataset.tab; renderBoard(); });
+$('boardKpis').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (!b) return; BOARD.tab = b.dataset.tab; renderBoard(); });
+document.querySelectorAll('#cardBoard th[data-sort]').forEach((th) => th.addEventListener('click', () => {
+  const k = th.dataset.sort; if (BOARD.sort === k) BOARD.dir = -BOARD.dir; else { BOARD.sort = k; BOARD.dir = k === 'client' || k === 'quote_code' ? 1 : -1; }
+  renderBoard();
+}));
+['bSearch', 'bClient', 'bPeriod'].forEach((id) => $(id).addEventListener(id === 'bSearch' ? 'input' : 'change', renderBoard));
+$('bRefresh').addEventListener('click', loadBoard);
+$('boardBody').addEventListener('click', async (e) => {
+  const done = e.target.closest('button[data-done]');
+  if (done) {
+    if (!confirm(`Mark ${done.dataset.code} as done? It leaves "Needs you"; the quote itself doesn't change.`)) return;
+    done.disabled = true;
+    try { await api('POST', { action: 'mark_handled', id: done.dataset.done }); loadPending(); await loadBoard(); }
+    catch (err) { done.disabled = false; msg('msgBoard', 'err', err.message); }
+    return;
+  }
+  const tr = e.target.closest('tr.qrow'); if (!tr) return;
+  if (S.dirty && S.quote && S.quote.orders.length && !confirm('The open quote has unsaved changes (kept in this browser). Open this one?')) return;
+  $('selClient').value = tr.dataset.client;
+  await selectClient(tr.dataset.client, tr.dataset.id);
+  renderBoard();
+  $('cardQuote').scrollIntoView({ behavior: 'smooth' });
+});
+setInterval(() => { if (!document.hidden) loadBoard(); }, 120000);
 
 // ─── boot & client ──────────────────────────────────────────────────────────
 async function boot() {
@@ -570,6 +743,7 @@ async function boot() {
   }
   loadCarriers();
   loadPending();
+  loadBoard();
   const p = new URLSearchParams(location.search);
   if (p.get('client')) { $('selClient').value = p.get('client'); if ($('selClient').value) await selectClient(p.get('client'), p.get('quote')); }
 }
@@ -616,6 +790,7 @@ function upsertSavedList(q) {
   if (i >= 0) S.ctx.quotes[i] = row; else S.ctx.quotes.unshift(row);
   renderSavedList();
   $('selSaved').value = q.id;
+  scheduleBoard();
 }
 
 async function openQuote(id) {
