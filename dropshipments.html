@@ -4078,6 +4078,9 @@
     if (!val) return;
     scanInput.value = "";
     if (!requireOperator()) return;
+    // Day 14: the cursor stays in the scan bar while a drawer is open, so a new
+    // scan starts clean: the previous order's drawer goes away first.
+    closeDetail();
 
     const valLower = val.toLowerCase();
 
@@ -4217,19 +4220,30 @@
     return { ok: true };
   }
 
-  function highlightAndOpen(match) {
+  // Day 14 (2026-12-23): the page no longer scrolls down to the row. With a long
+  // list that took the operator to the bottom, away from the scan bar, on every
+  // scan. Now the view goes back to the top and the cursor stays in the bar.
+  function backToScanBar() {
+    window.scrollTo({ top: 0, behavior: "auto" });
+    setTimeout(() => {
+      if (document.querySelector(".modal.open, .modal-backdrop.open")) return;
+      scanInput.focus();
+    }, 40);
+  }
+  function highlightRow(id) {
     state.activeTab = "all";
     $$(".tab").forEach(t => t.classList.toggle("active", t.dataset.tab === "all"));
     renderRows();
-    setTimeout(() => {
-      const el = document.querySelector(`.tbl-row[data-id="${match.id}"]`);
-      if (el) {
-        el.scrollIntoView({ behavior: "smooth", block: "center" });
-        el.classList.add("highlight");
-        setTimeout(() => el.classList.remove("highlight"), 1500);
-      }
-      openDetail(match.id);
-    }, 80);
+    const el = document.querySelector(`.tbl-row[data-id="${id}"]`);
+    if (el) {
+      el.classList.add("highlight");
+      setTimeout(() => el.classList.remove("highlight"), 1500);
+    }
+  }
+  function highlightAndOpen(match) {
+    highlightRow(match.id);
+    openDetail(match.id);
+    backToScanBar();
   }
   document.addEventListener("keydown", (e) => {
     if ((e.metaKey || e.ctrlKey) && e.key === "k") {
@@ -4388,11 +4402,16 @@
         state.rows.unshift(j.row);
         renderRows();
         renderCounts();
-        setTimeout(() => highlightAndOpen(j.row), 60);
+        // Day 14: registered → ready for the next tracking. No drawer, no scroll;
+        // the new row flashes at the top of the list.
+        highlightRow(j.row.id);
       }
+      backToScanBar();
       toast(`Orphan created · ${shortTracking(tracking)}`);
     } catch (e) {
       if (e.message && e.message.includes("already exists")) {
+        // Nothing left to do in the modal: close it, back to the scan bar.
+        closeOrphanModal();
         toast("Tracking already registered for this client", { error: true });
       } else {
         toast("Failed: " + e.message, { error: true });
