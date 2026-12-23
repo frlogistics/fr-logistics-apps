@@ -508,6 +508,37 @@ function sigOf(o) {
   return JSON.stringify([o.zip, o.state, !!o.residential, linesOf(o).map((l) => [l.code, intq(l.qty), n0(l.length), n0(l.width), n0(l.height), n0(l.weight)])]);
 }
 
+// LTL vs parcel reminders. Yellow only: they never block saving or sending.
+// Cut-offs per order (one address); from LuminoLiss orders of ~28-30 lb boxes, Dec 2026.
+const SERVICE_TIP = { both_boxes: 10, both_lb: 300, ltl_boxes: 28, ltl_lb: 800, heavy_box_lb: 50 };
+function serviceTips(o) {
+  const out = [], st = S.quote.status, T = SERVICE_TIP;
+  if (st === 'ordered' || st === 'cancelled') return out;
+  const boxes = boxesOf(o), lb = weightOf(o);
+  if (!boxes) return out;
+  const big = boxes >= T.ltl_boxes || lb >= T.ltl_lb;
+  const mid = boxes >= T.both_boxes || lb >= T.both_lb;
+  const size = `${boxes} box${boxes === 1 ? '' : 'es'} · ${Math.round(lb).toLocaleString('en-US')} lb`;
+  if (o.mode === 'parcel') {
+    if (mid) {
+      // Highest uShip cost at which LTL still costs the client less than this parcel rate
+      let limit = '';
+      if (o.rate && o.rated_sig === sigOf(o)) {
+        const m = 1 + n0(S.quote.markup_pct) / 100;
+        const max = (n0(o.rate.amount) * m + prepFor(o, 'parcel').total - prepFor(o, 'ltl').total) / m;
+        if (max > 0) limit = ` LTL wins if uShip is under $${Math.floor(max).toLocaleString('en-US')}`;
+      }
+      out.push({ k: 'tip_ltl', y: true, t: `${size}: ${big ? 'LTL is usually cheaper, quote it in uShip before sending.' : 'quote LTL in uShip too and compare.'}${limit}` });
+    }
+    if (linesOf(o).some((l) => n0(l.weight) > T.heavy_box_lb)) out.push({ k: 'tip_heavy', y: true, t: `Box over ${T.heavy_box_lb} lb: the carrier adds a handling surcharge` });
+  }
+  if (o.mode === 'ltl') {
+    if (!big) out.push({ k: 'tip_parcel', y: true, t: `${size}: ${mid ? 'compare with the parcel rate too.' : 'parcel is usually cheaper, get rates first.'}` });
+    if (o.ltl.location_type === 'Residence' && !o.ltl.liftgate) out.push({ k: 'tip_liftgate', y: true, t: 'Residence without liftgate: confirm how they unload the pallet' });
+  }
+  return out;
+}
+
 // k = stable key (logic), t = text shown, y = warning (yellow) instead of a block (red)
 const ADDRESS_KEYS = ['addr', 'city', 'state', 'zip', 'nocartons', 'dims'];
 function orderIssues(o) {
@@ -525,6 +556,7 @@ function orderIssues(o) {
   if (o.mode === 'parcel' && !o.rate) out.push(o._rating ? { k: 'rating', t: 'Rating…', y: true } : { k: 'norate', t: 'No rate yet' });
   if (o.mode === 'parcel' && o.rate && o.rated_sig && o.rated_sig !== sigOf(o)) out.push({ k: 'stale', t: 'Address or boxes changed — re-rate', y: true });
   if (o.mode === 'ltl' && !(n0(o.ltl.cost) > 0)) out.push({ k: 'noltl', t: 'Type the uShip cost' });
+  out.push(...serviceTips(o));
   return out;
 }
 
