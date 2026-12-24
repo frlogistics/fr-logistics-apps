@@ -1391,7 +1391,27 @@ async function actionList(url) {
     `${SUPABASE_URL}/rest/v1/return_labels?select=*${filter}&order=created_at.desc`,
     { headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` } }
   );
-  return jRes(await r.json());
+  const rows = await r.json();
+  if (!Array.isArray(rows)) return jRes(rows);
+  // Same details the client sees in the portal (24-dec-2026): the linked
+  // pickup request plus the date the box was received in Inbound. The list
+  // still loads without them if either lookup fails.
+  let requests = [], rec = new Map();
+  try {
+    requests = await sbGet(
+      "pickup_requests?return_label_id=not.is.null&select=id,return_label_id,request_code,created_at,submitted_by,reference,order_ref,items,weight_lb,length_in,width_in,height_in,method,pickup_date,window_start,window_end,disposition,disposition_order_ref,disposition_notes,status,outcome,outcome_note,outcome_at,outcome_by&order=created_at.desc&limit=1000") || [];
+  } catch (e) { console.error("[shipstation-return] list: requests lookup failed", e); }
+  try { rec = await receivedMap(rows.map((x) => x.tracking)); }
+  catch (e) { console.error("[shipstation-return] list: received lookup failed", e); }
+  const byLabel = new Map(requests.map((q) => [q.return_label_id, {
+    ...q,
+    disposition_label: dispositionLine(q),
+    outcome_label: q.outcome ? (OUTCOME_TEXT[q.outcome] || q.outcome) : null,
+  }]));
+  return jRes(rows.map((x) => {
+    const k = String(x.tracking || "").toUpperCase();
+    return { ...x, request: byLabel.get(x.id) || null, received: !!k && rec.has(k), received_at: (k && rec.get(k)) || null };
+  }));
 }
 
 // ─── Handler ──────────────────────────────────────────────────────────

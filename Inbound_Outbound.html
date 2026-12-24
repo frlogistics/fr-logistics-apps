@@ -202,6 +202,18 @@
 #rtnReqBox{border:1px solid rgba(22,163,181,.45);background:rgba(22,163,181,.05);border-radius:12px;padding:10px 12px;margin-bottom:14px}
 #rtnReqBox h3{margin:0 0 4px;display:flex;align-items:center;gap:8px}
 #rtnReqBanner{display:none;margin:0 0 10px;padding:9px 10px;border-radius:12px;border:2px solid #0891b2;background:rgba(8,145,178,.08);font-size:12px;font-weight:900}
+#rtnTbl .sub{font-size:11px;color:var(--muted);margin-top:2px}
+#rtnTbl tr.rtnRow{cursor:pointer}
+#rtnTbl tr.rtnRow:hover td,#rtnTbl tr.rtnRow.open td{background:rgba(22,163,181,.06)}
+#rtnTbl .rtnToggle{all:unset;cursor:pointer;font-weight:950;white-space:nowrap}
+#rtnTbl td{padding:8px 6px}
+#rtnTbl a.mono,#rtnTbl span.mono{font-size:11px}
+#rtnTbl .rtnToggle:focus-visible{outline:2px solid #0891b2;outline-offset:2px;border-radius:4px}
+#rtnTbl tr.rtnDetail td{background:rgba(22,163,181,.04);line-height:1.5}
+#rtnTbl .rtnKv{display:grid;grid-template-columns:110px 1fr;gap:4px 10px}
+#rtnTbl .rtnKv dt{color:var(--muted)}
+#rtnTbl .rtnKv dd{margin:0;overflow-wrap:anywhere}
+#rtnTbl .rtnAct{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:4px}
 .rq{border:1px solid var(--line);background:#fff;border-radius:10px;padding:8px 10px;margin-top:8px;font-size:12px;line-height:1.45}
 .rq .rqTop{display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap}
 .rq .rqWhy{margin-top:4px;color:#7a4b00;font-weight:800}
@@ -545,9 +557,10 @@
           <div id="rtnResultEmpty" class="hint">Generated label details will appear here.</div>
 
           <h3 style="margin-top:16px">Open returns</h3>
-          <div class="tableWrap" style="max-height:340px">
+          <div class="hint" style="margin:0 0 6px">Click a row to see the items, the box, the address and what to do when it arrives.</div>
+          <div class="tableWrap" style="max-height:460px">
             <table id="rtnTbl">
-              <thead><tr><th>Date</th><th>Client</th><th>Tracking</th><th>Cost</th><th>Status</th><th>Pickup</th><th>Label</th><th></th></tr></thead>
+              <thead><tr><th>Request</th><th>Reference / customer</th><th>Pickup</th><th>Status</th><th>Tracking</th></tr></thead>
               <tbody></tbody>
             </table>
           </div>
@@ -1683,35 +1696,133 @@
   }
 
   // ── Open returns (all labels) ───────────────────────────────────────
+  // Each row carries the client's request (r.request) when it came from the
+  // Client Portal; labels made by hand show the address and the notes.
   let rtnRows = [];
+  const rtnOpenRows = new Set();   // expanded rows survive a refresh
+
+  function rtnDay(ymd){
+    const p = String(ymd || "").slice(0,10).split("-").map(Number);
+    if(p.length !== 3 || p.some(n => !Number.isFinite(n))) return "—";
+    return new Date(Date.UTC(p[0], p[1]-1, p[2])).toLocaleDateString("en-US", { weekday:"short", month:"short", day:"numeric", timeZone:"UTC" });
+  }
+  function rtnDayEt(iso){
+    const d = new Date(iso || "");
+    return isNaN(d) ? "—" : d.toLocaleDateString("en-US", { weekday:"short", month:"short", day:"numeric", timeZone:"America/New_York" });
+  }
+  function rtnClock(hhmm){
+    const p = String(hhmm || "").split(":").map(Number);
+    if(!hhmm || !Number.isFinite(p[0])) return "";
+    return ((p[0] + 11) % 12 + 1) + ":" + String(p[1] || 0).padStart(2,"0") + (p[0] >= 12 ? " PM" : " AM");
+  }
+  // Date + window: from the request, else from the label itself
+  function rtnPickupOf(r){
+    const q = r.request, w = r.pickup_window || {};
+    if(q && q.method === "dropoff") return { day: "Drop-off at UPS", hours: "" };
+    const date = (q && q.pickup_date) || String(w.start_at || "").slice(0,10);
+    if(!date) return null;
+    const s = q && q.pickup_date ? q.window_start : String(w.start_at || "").slice(11,16);
+    const e = q && q.pickup_date ? q.window_end   : String(w.end_at || "").slice(11,16);
+    return { day: rtnDay(date), hours: s && e ? rtnClock(s) + "–" + rtnClock(e) : "" };
+  }
+  function rtnStatusOf(r){
+    const q = r.request;
+    if(r.status === "voided")       return ["Voided", "bad", ""];
+    if(r.status === "label_failed") return ["Label failed", "bad", ""];
+    const got = r.received_at ? rtnDayEt(r.received_at) : "";
+    if(q && q.outcome)  return ["Processed", "ok", got];
+    if(r.received)      return ["Received", "ok", got];
+    if(q && q.status === "pickup_failed") return ["Pickup not booked", "bad", ""];
+    if(r.pickup_scheduled) return ["Pickup scheduled", "info", ""];
+    if(r.status === "in_transit") return ["Label created", "info", ""];
+    return [r.status || "—", "info", ""];
+  }
+  function rtnDetailHtml(r){
+    const q = r.request, sf = r.ship_from_json || {}, dm = r.dims_json || {};
+    const items = q && Array.isArray(q.items) ? q.items.map(it =>
+      `${rtnEsc(it.qty)} × ${rtnEsc([it.sku, it.description].filter(Boolean).join(" — "))}`).join("<br>") : "";
+    const lb = q && q.weight_lb != null ? q.weight_lb : (r.weight_oz != null ? Math.round(r.weight_oz / 16 * 100) / 100 : null);
+    const dims = q ? [q.length_in, q.width_in, q.height_in] : [dm.length, dm.width, dm.height];
+    const box = [lb != null ? lb + " lb" : "", dims.every(v => v != null && v !== "") ? dims.join(" × ") + " in" : ""].filter(Boolean).join(" · ");
+    const addr = [
+      [sf.name, sf.company && sf.company !== sf.name ? sf.company : ""].filter(Boolean).join(" · "),
+      [sf.line1, sf.line2].filter(Boolean).join(", "),
+      [sf.city, [sf.state, sf.zip].filter(Boolean).join(" ")].filter(Boolean).join(", "),
+      [sf.phone, sf.email].filter(Boolean).join(" · "),
+    ].filter(Boolean).map(rtnEsc).join("<br>");
+    const lines = [
+      q ? ["Items", items || "—"] : null,
+      q ? ["On arrival", `<b>${rtnEsc(q.disposition_label || "—")}</b>` + (q.disposition_notes ? "<br>" + rtnEsc(q.disposition_notes) : "")] : null,
+      ["Box", rtnEsc(box) || "—"],
+      ["Customer", addr || "—"],
+      r.received ? ["Received", rtnEsc(r.received_at ? rtnDayEt(r.received_at) : "Yes")] : null,
+      q && q.outcome_label ? ["Result", `<b>${rtnEsc(q.outcome_label)}</b>` + (q.outcome_note ? " — " + rtnEsc(q.outcome_note) : "") + (q.outcome_by ? `<div class="sub">${rtnEsc(q.outcome_by)} · ${rtnEsc(rtnDayEt(q.outcome_at))}</div>` : "")] : null,
+      q ? ["Filed by", rtnEsc(q.submitted_by || "—")] : null,
+      r.notes && (!q || r.status === "voided") ? ["Notes", rtnEsc(r.notes)] : null,
+      r.billed_at ? ["Billed", rtnEsc(rtnDayEt(r.billed_at)) + (r.invoice_id ? " · " + rtnEsc(r.invoice_id) : "")] : null,
+    ].filter(Boolean);
+    return `<dl class="rtnKv" style="margin:0">${lines.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>`;
+  }
+  function rtnToggleRow(id){
+    const tr = document.querySelector(`#rtnTbl tr.rtnRow[data-id="${id}"]`);
+    if(!tr) return;
+    const open = !rtnOpenRows.has(id);
+    if(open) rtnOpenRows.add(id); else rtnOpenRows.delete(id);
+    tr.classList.toggle("open", open);
+    tr.nextElementSibling.hidden = !open;
+    tr.querySelector(".rtnToggle").setAttribute("aria-expanded", String(open));
+  }
+
   async function rtnLoadList(){
+    const tb = document.querySelector("#rtnTbl tbody");
     try {
       const res = await fetch(RTN_FN + "?action=list");
       const rows = await res.json();
-      rtnRows = Array.isArray(rows) ? rows : [];
-      const tb = document.querySelector("#rtnTbl tbody");
-      tb.innerHTML = "";
-      rtnRows.forEach(r => {
-        const tr = document.createElement("tr");
-        tr.dataset.id = r.id;
-        const dt = r.created_at ? r.created_at.slice(0,10) : "—";
-        const cost = r.carrier_cost != null ? "$" + rtnEsc(r.carrier_cost) : "—";
-        const labelCell = r.label_url && r.status !== "voided"
-          ? `<a href="${rtnEsc(r.label_url)}" target="_blank" rel="noopener">PDF</a>` : "—";
-        const pickupCell = r.pickup_scheduled && r.pickup_confirm
-          ? `<span class="mono" style="color:#0f5132;font-weight:950" title="UPS pickup confirmation">✓ ${rtnEsc(r.pickup_confirm)}</span>`
-          : `<span style="color:var(--muted)">—</span>`;
-        const active = r.status === "in_transit" && r.label_id;
+      if(!res.ok || !Array.isArray(rows)) throw new Error((rows && (rows.error || rows.message)) || "could not load");
+      rtnRows = rows;
+      tb.innerHTML = rows.length ? "" : `<tr><td colspan="5" class="hint">No return labels yet.</td></tr>`;
+      rows.forEach(r => {
+        const q = r.request || null, sf = r.ship_from_json || {};
+        const open = rtnOpenRows.has(r.id);
+        const [stLabel, stTone, stSub] = rtnStatusOf(r);
+        const pk = q || r.pickup_scheduled ? rtnPickupOf(r) : null;
+        const active = r.status === "in_transit" && r.label_id && !r.received;
         const canRetry = active && String(r.carrier || "").toUpperCase() === "UPS" && !r.pickup_scheduled;
         const canVoid = active && !r.billed_at;
         const acts = [
+          r.label_url && r.status !== "voided" ? `<a href="${rtnEsc(r.label_url)}" target="_blank" rel="noopener">PDF</a>` : "",
           canRetry ? `<button type="button" data-act="retry" data-id="${r.id}">Retry pickup</button>` : "",
           canVoid ? `<button type="button" class="danger" data-act="void" data-id="${r.id}">Void</button>` : "",
         ].join("");
-        tr.innerHTML = `<td>${dt}</td><td>${rtnEsc(r.client||"—")}</td><td class="mono">${rtnEsc(r.tracking||"—")}</td><td>${cost}</td><td>${rtnEsc(r.status||"—")}</td><td>${pickupCell}</td><td>${labelCell}</td><td class="rtnAct" style="white-space:nowrap">${acts}</td>`;
-        tb.appendChild(tr);
+        const isUps = /^1Z[0-9A-Z]{16}$/i.test(r.tracking || "");
+        const trk = !r.tracking ? "—" : isUps
+          ? `<a class="mono" href="https://www.ups.com/track?tracknum=${encodeURIComponent(r.tracking)}" target="_blank" rel="noopener">${rtnEsc(r.tracking)}</a>`
+          : `<span class="mono">${rtnEsc(r.tracking)}</span>`;
+        // Manual labels: the reference is the note typed on the form; what
+        // follows " | " (or a carrier error) belongs in the detail only.
+        const ref = q ? q.reference : (r.status === "label_failed" ? "—" : String(r.notes || "").split(" | ")[0] || "—");
+        const refShort = String(ref).length > 60 ? String(ref).slice(0,58) + "…" : ref;
+        const tr = document.createElement("tr");
+        tr.className = "rtnRow" + (open ? " open" : "");
+        tr.dataset.id = r.id;
+        tr.innerHTML =
+          `<td><button type="button" class="rtnToggle" aria-expanded="${open}">${rtnEsc(q ? q.request_code : "Manual label")}</button>` +
+            `<div class="sub">${rtnEsc(rtnDayEt((q && q.created_at) || r.created_at))}</div><div class="sub">${rtnEsc(r.client || "—")}</div></td>` +
+          `<td><b>${rtnEsc(refShort)}</b>${q && q.order_ref && q.order_ref !== q.reference ? `<div class="sub">Order ${rtnEsc(q.order_ref)}</div>` : ""}` +
+            `<div>${rtnEsc(sf.name || "—")}</div><div class="sub">${rtnEsc([sf.city, sf.state].filter(Boolean).join(", "))}</div></td>` +
+          `<td>${pk ? rtnEsc(pk.day) + (pk.hours ? `<div class="sub">${rtnEsc(pk.hours)}</div>` : "") : "—"}` +
+            `${r.pickup_scheduled && r.pickup_confirm ? `<div class="sub">UPS # ${rtnEsc(r.pickup_confirm)}</div>` : ""}</td>` +
+          `<td><span class="pill ${stTone}">${rtnEsc(stLabel)}</span>${stSub ? `<div class="sub">${rtnEsc(stSub)}</div>` : ""}</td>` +
+          `<td>${trk}<div class="sub">Cost ${r.carrier_cost != null ? "$" + rtnEsc(Number(r.carrier_cost).toFixed(2)) : "—"}</div><div class="rtnAct">${acts}</div></td>`;
+        const det = document.createElement("tr");
+        det.className = "rtnDetail";
+        det.hidden = !open;
+        det.innerHTML = `<td colspan="5">${rtnDetailHtml(r)}</td>`;
+        tb.append(tr, det);
       });
-    } catch(e){ /* silent */ }
+    } catch(e){
+      tb.innerHTML = `<tr><td colspan="5" style="color:#7f1d1d">Could not load the returns (${rtnEsc(e.message)}). Press Refresh list.</td></tr>`;
+    }
   }
 
   // Inline pickup editor (date + window) used by Retry pickup
@@ -1866,7 +1977,11 @@
   // One listener for every button inside the modal's lists
   function rtnOnClick(ev){
     const btn = ev.target.closest("button[data-act]");
-    if(!btn) return;
+    if(!btn){
+      const row = ev.target.closest("#rtnTbl tr.rtnRow");
+      if(row && !ev.target.closest("a,input,select,.rqEdit") && !String(window.getSelection())) rtnToggleRow(row.dataset.id);
+      return;
+    }
     const act = btn.dataset.act, id = btn.dataset.id;
     if(act === "load"){
       const r = rtnReqCache.open.find(x => x.id === id);
