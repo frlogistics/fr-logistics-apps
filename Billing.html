@@ -2261,10 +2261,15 @@ async function sendDraft() {
         }]
       })
     });
-    const data = await resp.json().catch(()=>({success:true}));
-    g('draftStatus').textContent = data.success ? '✅ Draft created in Gmail' : '⚠️ Check Gmail Drafts';
+    const data = await resp.json().catch(()=>({}));
+    if (!resp.ok || !data.success) {
+      throw new Error(data.error || data.message || data.errorMessage || `HTTP ${resp.status}`);
+    }
+    g('draftStatus').textContent = '✅ Draft created in Gmail';
   } catch(e) {
-    g('draftStatus').textContent = '⚠️ Check Gmail Drafts';
+    // Show the real reason (Google / session / network) instead of hiding it.
+    console.error('[sendDraft]', e);
+    g('draftStatus').textContent = '❌ Draft NOT confirmed: ' + e.message;
   } finally {
     g('draftSpinWrap').innerHTML = '';
   }

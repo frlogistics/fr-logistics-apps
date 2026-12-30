@@ -48,8 +48,15 @@ exports.handler = async (event) => {
     try {
       result = JSON.parse(text);
     } catch {
-      // Apps Script CORS redirect — draft was created anyway
-      result = { success: true, note: 'Draft likely created (CORS read blocked)' };
+      // Server-side there is no CORS: a non-JSON answer is a Google error page
+      // (crash, quota, authorization), so never report it as a success.
+      const plain = text.replace(/<(style|script)[\s\S]*?<\/\1>/gi, ' ')
+        .replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 300);
+      result = { success: false, error: `Google Apps Script (HTTP ${response.status}): ${plain || 'empty response'}` };
+    }
+
+    if (!result || !result.success) {
+      console.error('[send-onboard-email] draft failed:', JSON.stringify(result));
     }
 
     return {
