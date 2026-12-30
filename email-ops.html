@@ -189,9 +189,9 @@ function renderCards(data) {
   }).join('');
 }
 
-// Auto-refresh cada 5 minutos
+// Sin auto-refresh (30-dic-2026): cada carga lee ~3,400 hilos y agotaba la cuota
+// diaria de Gmail en Apps Script. Usar el botón Refresh.
 loadData();
-setInterval(loadData, 5 * 60 * 1000);
 </script>
 </body>
 </html>

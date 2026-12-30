@@ -555,7 +555,7 @@ const APPS=[
   {icon:'🚨',name:'Delivery Exceptions',desc:'Address holds & carrier problems · client decisions to carry out',url:'exceptions.html',badge:'exceptions'},
   {icon:'📚',name:'Docs Library',desc:'Manuals and internal documentation',url:'docs.html'},
   {icon:'📬',name:'Dropshipments',desc:'Automated email-to-label pipeline',url:'dropshipments.html',badge:'dropshipments'},
-  {icon:'📧',name:'Email Ops',desc:'Email operations dashboard',url:'email-ops.html',badge:'emailOps'},
+  {icon:'📧',name:'Email Ops',desc:'Email operations dashboard',url:'email-ops.html'},
   {icon:'📦',name:'Inbound / Outbound',desc:'Receiving & shipping tracker',url:'Inbound_Outbound.html',badge:'inbound'},
   {icon:'🚦',name:'Operations Dashboard',desc:'KPIs · SLA · profitability · inventory · ops',url:'dashboard.html'},
   {icon:'🔎',name:'Order & Tracking Lookup',desc:'Type an order # or tracking · status, items, ShipStation tracking',url:'lookup.html'},
@@ -591,7 +591,7 @@ function doLogin(){
   else{e.style.display='block';document.getElementById('pwInput').value='';document.getElementById('pwInput').focus();}
 }
 function signOut(){document.getElementById('loginOverlay').style.display='flex';document.getElementById('app').style.display='none';document.getElementById('pwInput').value='';}
-function init(){renderApps();loadClients();loadMessages();loadPendingBadge();setInterval(loadPendingBadge,60000);loadReturnBadge();setInterval(loadReturnBadge,120000);loadAppBadges();loadShipQuoteBadge();loadEmailOpsBadge();setInterval(()=>{if(!document.hidden){loadAppBadges();loadShipQuoteBadge();}},120000);setInterval(()=>{if(!document.hidden)loadEmailOpsBadge();},300000);}
+function init(){renderApps();loadClients();loadMessages();loadPendingBadge();setInterval(loadPendingBadge,60000);loadReturnBadge();setInterval(loadReturnBadge,120000);loadAppBadges();loadShipQuoteBadge();setInterval(()=>{if(!document.hidden){loadAppBadges();loadShipQuoteBadge();}},120000);}
 
 function switchTab(name,btn){
   document.querySelectorAll('section').forEach(s=>s.classList.remove('active'));
@@ -727,17 +727,9 @@ function loadShipQuoteBadge(){
     })
     .catch(()=>setBadge('shipQuotes',null));
 }
-// Same Apps Script the Email Ops page reads (Gmail label counters).
-const EMAIL_OPS_URL='https://script.google.com/macros/s/AKfycbyx-W3_3tCF4PMQAma_ClxQ8cx4AtgdOOcn31fMQo9tkEWk3-ta6Mkm7wHe43fkK4m-ZQ/exec';
-function loadEmailOpsBadge(){
-  fetch(EMAIL_OPS_URL)
-    .then(r=>r.ok?r.json():Promise.reject(new Error('HTTP '+r.status)))
-    .then(d=>{
-      const n=Number(d&&d.URGENT&&d.URGENT.unread)||0;
-      setBadge('emailOps',{n,level:'late',title:n+' unread email(s) labeled URGENT'});
-    })
-    .catch(()=>setBadge('emailOps',null));
-}
+// NO Email Ops badge (removed 30-dic-2026): its Apps Script reads every thread of
+// 5 labels (~3,400) per call. Polled every 5 min it used up josefuentes@'s daily
+// Apps Script Gmail quota (50,000), and the Billing/Quote/Onboarding drafts failed.
 function refreshBadges(){loadPendingBadge();loadReturnBadge();loadAppBadges();loadShipQuoteBadge();}
 function openApp(url,name){
   const v=document.getElementById('appViewer');
