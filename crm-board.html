@@ -158,7 +158,6 @@
       <button class="btn"    id="fAction" onclick="setFilter('action',this)">Needs action</button>
       <button class="btn"    id="fStale"  onclick="setFilter('stale',this)">Idle 30+ days</button>
       <button class="btn" onclick="load()">Refresh</button>
-      <button class="btn" onclick="signOut()" title="Forget the token on this browser">Sign out</button>
     </div>
   </div>
 
@@ -211,22 +210,6 @@
     </div>
   </div>
 </div>
-<div id="gateOverlay" class="ovl" style="z-index:70">
-  <div class="modal" style="width:min(460px,94vw)" role="dialog" aria-modal="true" aria-labelledby="gateTitle">
-    <div class="mh"><h3 id="gateTitle">Access token required</h3></div>
-    <div class="mb">
-      <p style="font-size:.85rem;color:#475569;line-height:1.55;margin-bottom:.9rem">
-        This board shows quote amounts and prospect contacts, so the API asks for
-        a token. Enter it once — it stays in this browser only.</p>
-      <input type="password" id="gateInput" placeholder="Access token"
-             style="width:100%;padding:.6rem .7rem;font-size:.9rem"
-             onkeydown="if(event.key==='Enter')submitToken()">
-      <div id="gateErr" style="display:none;font-size:.78rem;color:#C0392B;margin-top:.5rem">
-        That token was rejected. Check it in Netlify under FR_APP_TOKEN.</div>
-    </div>
-    <div class="mf"><button class="btn on" onclick="submitToken()">Unlock</button></div>
-  </div>
-</div>
 <div id="dsOverlay" class="ovl" onclick="if(event.target===this)closeDossier()">
   <div class="modal wide" role="dialog" aria-modal="true" aria-labelledby="dsTitle">
     <div class="mh"><h3 id="dsTitle">Account file</h3>
@@ -238,15 +221,9 @@
 
 <script>
 const API = "/.netlify/functions/crm-board";
-/* ── Access token ──────────────────────────────────────────────────────────
-   The API refuses any request without this token. It is typed once and kept
-   in this browser only — it is never written into the page, because this
-   repository is public. Clearing it signs this browser out. */
-const TOKEN_KEY = "fr_app_token";
-const getToken = () => { try { return localStorage.getItem(TOKEN_KEY) || ""; } catch { return ""; } };
-const setToken = (t) => { try { localStorage.setItem(TOKEN_KEY, t); } catch {} };
-const clearToken = () => { try { localStorage.removeItem(TOKEN_KEY); } catch {} };
-const authHeaders = (extra) => Object.assign({ "x-fr-token": getToken() }, extra || {});
+/* Sign-in is handled by /fr-auth.js (staff session); no separate token.
+   Clean up the one older versions of this page kept in the browser. */
+try { localStorage.removeItem("fr_app_token"); } catch {}
 const CONVERT_API = "/.netlify/functions/quote-convert";
 const DOSSIER_API = "/.netlify/functions/client-dossier";
 const QUOTE_STATUSES = ['draft','sent','negotiating','won','lost'];
@@ -426,10 +403,8 @@ function setFilter(f, btn){
 
 async function load(){
   try{
-    if(!getToken()){ showGate(false); return; }
-    const r = await fetch(API+'?action=board', { headers: authHeaders() });
+    const r = await fetch(API+'?action=board');
     const j = await r.json();
-    if(r.status===401 || j.need_token){ showGate(true); return; }
     if(!j.ok) throw new Error(j.error||'Could not load the board');
     DATA=j; render();
     document.getElementById('sub').textContent =
@@ -444,7 +419,7 @@ async function load(){
 async function post(body, rowEl){
   if(rowEl) rowEl.classList.add('saving');
   try{
-    const r = await fetch(API,{method:'POST',headers:authHeaders({'Content-Type':'application/json'}),
+    const r = await fetch(API,{method:'POST',headers:{'Content-Type':'application/json'},
                               body:JSON.stringify(body)});
     const j = await r.json();
     if(!j.ok) throw new Error(j.error||'Save failed');
@@ -496,7 +471,7 @@ async function openConvert(quoteId){
   document.getElementById('convGo').style.display='none';
   document.getElementById('convHint').textContent='';
   try{
-    const r=await fetch(CONVERT_API,{method:'POST',headers:authHeaders({'Content-Type':'application/json'}),
+    const r=await fetch(CONVERT_API,{method:'POST',headers:{'Content-Type':'application/json'},
                                     body:JSON.stringify({quote_id:quoteId})});
     const p=await r.json();
     if(!p.ok) throw new Error(p.error||'Preview failed');
@@ -555,7 +530,7 @@ async function doConvert(){
   const go=document.getElementById('convGo');
   go.disabled=true; go.textContent='Creating…';
   try{
-    const r=await fetch(CONVERT_API,{method:'POST',headers:authHeaders({'Content-Type':'application/json'}),
+    const r=await fetch(CONVERT_API,{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({quote_id:_convQuote,confirm:true,allow_duplicate:_convAllowDup})});
     const j=await r.json();
     if(!j.ok) throw new Error(j.error||'Could not create the client');
@@ -565,20 +540,6 @@ async function doConvert(){
   finally{ go.disabled=false; go.textContent='Create client'; }
 }
 
-function showGate(wrong){
-  document.getElementById('gateErr').style.display = wrong ? 'block' : 'none';
-  document.getElementById('gateOverlay').classList.add('show');
-  setTimeout(()=>document.getElementById('gateInput').focus(),50);
-}
-function submitToken(){
-  const v=document.getElementById('gateInput').value.trim();
-  if(!v) return;
-  setToken(v);
-  document.getElementById('gateOverlay').classList.remove('show');
-  document.getElementById('gateInput').value='';
-  load();
-}
-function signOut(){ clearToken(); location.reload(); }
 
 /* ── Account file ──────────────────────────────────────────────────────────
    Read only. Everything known about one account: who they are, their quotes,
@@ -592,9 +553,8 @@ async function openDossier(params){
   document.getElementById('dsOverlay').classList.add('show');
   document.getElementById('dsBody').innerHTML = 'Loading…';
   try{
-    const r = await fetch(DOSSIER_API+'?'+qs, { headers: authHeaders() });
+    const r = await fetch(DOSSIER_API+'?'+qs);
     const d = await r.json();
-    if(r.status===401 || d.need_token){ closeDossier(); showGate(true); return; }
     if(!d.ok) throw new Error(d.error||'Could not load the account file');
     renderDossier(d);
   }catch(e){

@@ -570,18 +570,9 @@ const SK='fr_q_v4';  // bumped from v3 to invalidate old localStorage drafts
 const RATES_API = '/.netlify/functions/billing-rates';
 const LEADS_API = '/.netlify/functions/quote-leads';
 const QUOTE_SAVE_API = '/.netlify/functions/quote-save';
-/* Access token for quote-save. Typed once by the operator, kept in this
-   browser only — never written into the page, because this repo is public. */
-const TOKEN_KEY = "fr_app_token";
-const getToken = () => { try { return localStorage.getItem(TOKEN_KEY) || ""; } catch { return ""; } };
-const authHeaders = (extra) => Object.assign({ "x-fr-token": getToken() }, extra || {});
-function askForToken(){
-  const t = window.prompt(
-    "Enter the access token to save quotes to the pipeline.\n" +
-    "It is stored in this browser only. Leave empty to skip saving.");
-  if (t && t.trim()) { try { localStorage.setItem(TOKEN_KEY, t.trim()); } catch {} return true; }
-  return false;
-}
+/* Sign-in is handled by /fr-auth.js (staff session); no separate token.
+   Clean up the one older versions of this page kept in the browser. */
+try { localStorage.removeItem("fr_app_token"); } catch {}
 const CO={name:'FR-Logistics',address:'10893 NW 17th Street, Unit 121, Miami, FL 33172',
           phone:'(786) 300-1443',email:'info@fr-logistics.net',website:'www.fr-logistics.net',
           tagline:'3PL Fulfillment · Amazon FBA Prep · E-Commerce Logistics'};
@@ -889,15 +880,8 @@ async function saveQuoteToPipeline(){
                            unit:l.unit, qty:l.qty, rate:l.rate, total:l.total}))
   };
   try{
-    if(!getToken() && !askForToken()) return;   // saving is optional, never a gate
-    let r = await fetch(QUOTE_SAVE_API, {method:'POST',
-      headers:authHeaders({'Content-Type':'application/json'}), body:JSON.stringify(payload)});
-    if(r.status === 401){
-      // Token missing or rotated — ask once, then retry.
-      if(!askForToken()) return;
-      r = await fetch(QUOTE_SAVE_API, {method:'POST',
-        headers:authHeaders({'Content-Type':'application/json'}), body:JSON.stringify(payload)});
-    }
+    const r = await fetch(QUOTE_SAVE_API, {method:'POST',
+      headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)});
     const j = await r.json();
     if(!j.ok) throw new Error(j.error || 'save failed');
     if(_lastSavedQuoteId !== qid){
@@ -916,7 +900,7 @@ async function markQuoteSent(){
   if(!qid) return;
   try{
     await fetch(QUOTE_SAVE_API, {method:'PATCH',
-      headers:authHeaders({'Content-Type':'application/json'}),
+      headers:{'Content-Type':'application/json'},
       body:JSON.stringify({quote_id:qid, status:'sent'})});
   }catch(_){ /* non-fatal */ }
 }

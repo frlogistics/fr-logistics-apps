@@ -22,25 +22,16 @@
 const SUPA_URL = process.env.SUPABASE_URL;
 
 // ─── ACCESS GUARD ───────────────────────────────────────────────────────────
-// These endpoints return commercial data (quote amounts, prospect contacts)
-// and can write to the database, so they cannot stay open like the rest of
-// the site. The shared token lives in the FR_APP_TOKEN environment variable
-// and is typed once by the operator in the app — never committed, because
-// this repository is public.
-//
-// Fails CLOSED: if FR_APP_TOKEN is not configured the endpoint refuses every
-// request rather than silently serving the data unprotected.
-const APP_TOKEN = process.env.FR_APP_TOKEN;
-
-function tokenOk(event) {
-  if (!APP_TOKEN) return false;
-  const h = event.headers || {};
-  const sent = h['x-fr-token'] || h['X-Fr-Token'] || '';
-  if (!sent || sent.length !== APP_TOKEN.length) return false;
-  // Constant-time compare so the token cannot be guessed a character at a time.
-  let diff = 0;
-  for (let i = 0; i < APP_TOKEN.length; i++) diff |= sent.charCodeAt(i) ^ APP_TOKEN.charCodeAt(i);
-  return diff === 0;
+// Sign-in is handled once, by netlify/edge-functions/auth-gate.js: it checks
+// the Supabase session, strips any x-fr-user-* header sent from outside and
+// sets x-fr-user-staff itself ('1' = staff, 'internal' = our own functions).
+// This endpoint returns commercial data, so it still fails CLOSED when that
+// header is missing. The old shared token (FR_APP_TOKEN) was removed on
+// 30-dic-2026: its 401 made fr-auth.js report "Your session expired".
+// Hence 403 here, never 401 — 401 means "sign in again" to fr-auth.js.
+function staffOk(event) {
+  const v = (event.headers || {})['x-fr-user-staff'];
+  return v === '1' || v === 'internal';
 }
 
 const SUPA_KEY = process.env.SUPABASE_SERVICE_KEY;
@@ -101,7 +92,7 @@ const CATEGORY_TO_SERVICE = {
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'Content-Type, x-fr-token',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
   'Access-Control-Allow-Methods': 'POST,OPTIONS',
   'Content-Type': 'application/json'
 };
@@ -197,9 +188,9 @@ async function build(quoteId) {
 
 exports.handler = async (event) => {
   if (event.httpMethod === 'OPTIONS') return { statusCode: 204, headers: CORS, body: '' };
-  if (!tokenOk(event)) {
-    return { statusCode: 401, headers: CORS,
-      body: JSON.stringify({ ok: false, error: 'Unauthorized', need_token: true }) };
+  if (!staffOk(event)) {
+    return { statusCode: 403, headers: CORS,
+      body: JSON.stringify({ ok: false, error: 'Staff sign-in required' }) };
   }
   if (event.httpMethod !== 'POST') return reply(405, { ok: false, error: 'Method not allowed' });
   if (!SUPA_URL || !SUPA_KEY)

@@ -15,32 +15,30 @@
 // History is capped at MAX_ROWS per section with the true total alongside:
 // a client with 221 shipments does not need 221 rows to be understood.
 //
-// Uses only SUPABASE_URL + SUPABASE_SERVICE_KEY + FR_APP_TOKEN.
+// Uses only SUPABASE_URL + SUPABASE_SERVICE_KEY.
 // ════════════════════════════════════════════════════════════════════════════
 
 const SUPA_URL = process.env.SUPABASE_URL;
 const SUPA_KEY = process.env.SUPABASE_SERVICE_KEY;
 
 // ─── ACCESS GUARD ───────────────────────────────────────────────────────────
-// Same guard as the board: this returns contract terms, negotiated rates and
-// contact details. Fails CLOSED when FR_APP_TOKEN is not configured.
-const APP_TOKEN = process.env.FR_APP_TOKEN;
-
-function tokenOk(event) {
-  if (!APP_TOKEN) return false;
-  const h = event.headers || {};
-  const sent = h['x-fr-token'] || h['X-Fr-Token'] || '';
-  if (!sent || sent.length !== APP_TOKEN.length) return false;
-  let diff = 0;
-  for (let i = 0; i < APP_TOKEN.length; i++) diff |= sent.charCodeAt(i) ^ APP_TOKEN.charCodeAt(i);
-  return diff === 0;
+// Sign-in is handled once, by netlify/edge-functions/auth-gate.js: it checks
+// the Supabase session, strips any x-fr-user-* header sent from outside and
+// sets x-fr-user-staff itself ('1' = staff, 'internal' = our own functions).
+// This endpoint returns commercial data, so it still fails CLOSED when that
+// header is missing. The old shared token (FR_APP_TOKEN) was removed on
+// 30-dic-2026: its 401 made fr-auth.js report "Your session expired".
+// Hence 403 here, never 401 — 401 means "sign in again" to fr-auth.js.
+function staffOk(event) {
+  const v = (event.headers || {})['x-fr-user-staff'];
+  return v === '1' || v === 'internal';
 }
 
 const MAX_ROWS = 10;
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'Content-Type, x-fr-token',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
   'Access-Control-Allow-Methods': 'GET,OPTIONS',
   'Content-Type': 'application/json'
 };
@@ -106,8 +104,8 @@ exports.handler = async (event) => {
   if (event.httpMethod !== 'GET') return reply(405, { ok: false, error: 'Method not allowed' });
   if (!SUPA_URL || !SUPA_KEY)
     return reply(500, { ok: false, error: 'SUPABASE_URL / SUPABASE_SERVICE_KEY are not configured' });
-  if (!tokenOk(event))
-    return reply(401, { ok: false, error: 'Unauthorized', need_token: true });
+  if (!staffOk(event))
+    return reply(403, { ok: false, error: 'Staff sign-in required' });
 
   try {
     const p = event.queryStringParameters || {};
